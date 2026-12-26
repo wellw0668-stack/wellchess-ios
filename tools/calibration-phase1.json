@@ -1,0 +1,16 @@
+{
+  "note": "Phase 1 (direct vs Stockfish 19 Lite UCI_Elo 1320, movetime 100 ms, 100 games each), run 2026-12-26 with LOW_MODEL multiPv 8, depth [1,3], temperatureCp [600,110], blunderChance [0.42,0.06].",
+  "results": [
+    { "level": 1.0, "w": 42, "d": 5, "l": 53, "games": 100, "score": 44.5 },
+    { "level": 0.9, "w": 28, "d": 4, "l": 68, "games": 100, "score": 30 },
+    { "level": 0.8, "w": 14, "d": 2, "l": 84, "games": 100, "score": 15 },
+    { "level": 0.7, "w": 4, "d": 2, "l": 94, "games": 100, "score": 5 },
+    { "level": 0.6, "w": 3, "d": 1, "l": 96, "games": 100, "score": 3.5 },
+    { "level": 0.5, "w": 5, "d": 1, "l": 94, "games": 100, "score": 5.5 },
+    { "level": 0.4, "w": 1, "d": 2, "l": 97, "games": 100, "score": 2 },
+    { "level": 0.3, "w": 1, "d": 2, "l": 97, "games": 100, "score": 2 },
+    { "level": 0.2, "w": 0, "d": 0, "l": 100, "games": 100, "score": 0 },
+    { "level": 0.1, "w": 1, "d": 2, "l": 97, "games": 100, "score": 2 },
+    { "level": 0.0, "w": 0, "d": 0, "l": 100, "games": 100, "score": 0 }
+  ]
+}

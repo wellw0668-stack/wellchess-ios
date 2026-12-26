@@ -1,0 +1,47 @@
+import { DEFAULT_PRESSURE, DEFAULT_SCALE_OFFSET, UI_ELO_MIN, UI_ELO_MAX } from './config/strength.js';
+import { clamp } from './core/strength.js';
+import { BOOK } from './config/book.js';
+
+const KEY = 'wellchess:v1';
+
+export const DEFAULTS = {
+  enabled: true,
+  elo: { bullet: 1200, blitz: 1200, rapid: 1200 },
+  pool: 'auto',                 // 'auto' | 'bullet' | 'blitz' | 'rapid'
+  scaleOffset: { ...DEFAULT_SCALE_OFFSET },
+  showArrows: true,
+  showEvalBar: true,
+  predict: true,                // opponent's expected move + our premove answer
+  book: true,                   // opening book for the first moves
+  bookMaxPlies: BOOK.defaultMaxPlies,
+  pressure: { ...DEFAULT_PRESSURE },
+  panelOpen: false,
+  advancedOpen: false,
+  fab: null,                    // {x, y} in viewport px
+};
+
+function sanitize(s) {
+  const out = structuredClone(DEFAULTS);
+  if (!s || typeof s !== 'object') return out;
+  for (const k of ['enabled', 'showArrows', 'showEvalBar', 'predict', 'book', 'panelOpen', 'advancedOpen']) if (typeof s[k] === 'boolean') out[k] = s[k];
+  if (Number.isFinite(s.bookMaxPlies)) out.bookMaxPlies = clamp(Math.round(s.bookMaxPlies), 2, 30);
+  if (['auto', 'bullet', 'blitz', 'rapid'].includes(s.pool)) out.pool = s.pool;
+  for (const p of ['bullet', 'blitz', 'rapid']) {
+    if (Number.isFinite(s.elo?.[p])) out.elo[p] = clamp(Math.round(s.elo[p]), UI_ELO_MIN, UI_ELO_MAX);
+    if (Number.isFinite(s.scaleOffset?.[p])) out.scaleOffset[p] = clamp(Math.round(s.scaleOffset[p]), -800, 800);
+  }
+  const pr = s.pressure || {};
+  if (typeof pr.enabled === 'boolean') out.pressure.enabled = pr.enabled;
+  if (Number.isFinite(pr.thresholdSec)) out.pressure.thresholdSec = clamp(pr.thresholdSec, 15, 600);
+  if (Number.isFinite(pr.maxEloDrop)) out.pressure.maxEloDrop = clamp(pr.maxEloDrop, 0, 800);
+  if (s.fab && Number.isFinite(s.fab.x) && Number.isFinite(s.fab.y)) out.fab = { x: s.fab.x, y: s.fab.y };
+  return out;
+}
+
+export function loadSettings() {
+  try { return sanitize(JSON.parse(localStorage.getItem(KEY))); } catch { return structuredClone(DEFAULTS); }
+}
+
+export function saveSettings(s) {
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage disabled: settings live for this page only */ }
+}

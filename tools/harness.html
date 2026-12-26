@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WellChess harness (chess.com DOM replica)</title>
+<!-- Replica of the chess.com DOM measured 2026-12-26 on /play/computer: element names and classes the reader uses.
+     Piece placement uses translate() per square like chess.com (measured: transform matrix(1,0,0,1,602,0) on an 86 px piece). -->
+<style>
+  body { margin: 0; background: #302e2b; color: #ddd; font: 14px system-ui, sans-serif; }
+  .wrap { display: flex; gap: 20px; padding: 16px; flex-wrap: wrap; }
+  .col { display: flex; flex-direction: column; gap: 6px; }
+  .board-layout-player { height: 40px; display: flex; align-items: center; justify-content: space-between; width: min(560px, 92vw); }
+  .move-time-content { background: #fff; color: #111; font: 700 22px monospace; padding: 4px 10px; border-radius: 4px; }
+  wc-chess-board { display: block; position: relative; width: min(560px, 92vw); aspect-ratio: 1; background:
+    repeating-conic-gradient(#ebecd0 0 25%, #779556 0 50%) 0 0 / 25% 25%; }
+  .piece { position: absolute; width: 12.5%; height: 12.5%; display: flex; align-items: center; justify-content: center; font-size: min(52px, 9vw); line-height: 1; }
+  .highlight { position: absolute; width: 12.5%; height: 12.5%; background: rgba(255,255,51,.45); }
+  .side { width: 260px; }
+  .node { display: inline-block; padding: 2px 6px; }
+  .node .selected { background: #555; border-radius: 3px; }
+  button, input { font: inherit; padding: 6px 10px; margin: 2px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="col">
+    <div id="board-layout-player-top" class="board-layout-player board-layout-top"><span>Opponent</span><div class="move-time-time player-row-move-time"><div class="move-time-content move-time-monospace" id="ct">10:00</div></div></div>
+    <wc-chess-board class="board" id="board-play-computer"></wc-chess-board>
+    <div id="board-layout-player-bottom" class="board-layout-player board-layout-bottom"><span>You</span><div class="move-time-time player-row-move-time"><div class="move-time-content move-time-monospace" id="cb">10:00</div></div></div>
+  </div>
+  <div class="col side">
+    <wc-simple-move-list class="play-controller-moveList move-list chessboard-pkg-move-list-component"></wc-simple-move-list>
+    <input id="san" placeholder="ход (SAN), Enter">
+    <button id="rnd">Случайный ход</button>
+    <button id="flip">Играть чёрными (перевернуть)</button>
+    <button id="press">Мои часы → 1:30</button>
+    <button id="press2">Мои часы → 0:15</button>
+    <button id="new">Новая партия</button>
+    <div id="fen" style="font: 11px monospace; word-break: break-all"></div>
+  </div>
+</div>
+<script type="module">
+  import { Chess } from '/node_modules/chess.js/dist/esm/chess.js';
+  const GLYPH = { wk: '♔', wq: '♕', wr: '♖', wb: '♗', wn: '♘', wp: '♙', bk: '♚', bq: '♛', br: '♜', bb: '♝', bn: '♞', bp: '♟' };
+  const board = document.querySelector('wc-chess-board');
+  const list = document.querySelector('wc-simple-move-list');
+  let g = new Chess(), flipped = false, clocks = { w: 600, b: 600 }, last = null;
+  const pos = (file, rank) => flipped ? [(8 - file) * 100, (rank - 1) * 100] : [(file - 1) * 100, (8 - rank) * 100];
+  function render() {
+    board.classList.toggle('flipped', flipped);
+    board.replaceChildren();
+    if (last) for (const sq of [last.from, last.to]) {
+      const f = sq.charCodeAt(0) - 96, r = +sq[1];
+      const h = document.createElement('div'); h.className = `highlight square-${f}${r}`;
+      const [x, y] = pos(f, r); h.style.transform = `translate(${x}%, ${y}%)`; board.appendChild(h);
+    }
+    g.board().forEach((row, i) => row.forEach((p, j) => {
+      if (!p) return;
+      const f = j + 1, r = 8 - i;
+      const d = document.createElement('div');
+      d.className = `piece ${p.color}${p.type} square-${f}${r}`;
+      const [x, y] = pos(f, r); d.style.transform = `translate(${x}%, ${y}%)`;
+      d.textContent = GLYPH[p.color + p.type];
+      board.appendChild(d);
+    }));
+    const hist = g.history();
+    list.innerHTML = hist.map((s, i) => `<div data-node="0-${i}" class="node ${i % 2 ? 'black' : 'white'}-move main-line-ply"> <span class="node-highlight-content offset-for-annotation-icon${i === hist.length - 1 ? ' selected' : ''}">${s} </span></div>`).join('');
+    document.getElementById('fen').textContent = g.fen();
+    const fmt = (s) => s < 20 ? `0:${s.toFixed(1).padStart(4, '0')}` : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    const me = flipped ? 'b' : 'w', op = flipped ? 'w' : 'b';
+    document.getElementById('cb').textContent = fmt(clocks[me]);
+    document.getElementById('ct').textContent = fmt(clocks[op]);
+  }
+  function play(m) { try { const r = g.move(m); last = r; render(); return true; } catch { return false; } }
+  setInterval(() => { if (g.history().length) { clocks[g.turn()] = Math.max(0, clocks[g.turn()] - 0.1); render(); } }, 100);
+  document.getElementById('san').addEventListener('keydown', (e) => { if (e.key === 'Enter' && play(e.target.value.trim())) e.target.value = ''; });
+  document.getElementById('rnd').onclick = () => { const ms = g.moves(); play(ms[Math.floor(Math.random() * ms.length)]); };
+  document.getElementById('flip').onclick = () => { flipped = !flipped; render(); };
+  document.getElementById('press').onclick = () => { clocks[flipped ? 'b' : 'w'] = 90; render(); };
+  document.getElementById('press2').onclick = () => { clocks[flipped ? 'b' : 'w'] = 15; render(); };
+  document.getElementById('new').onclick = () => { g = new Chess(); last = null; clocks = { w: 600, b: 600 }; render(); };
+  window.harness = { play, get fen() { return g.fen(); } };
+  render();
+</script>
+<script src="/tools/dev-inject.js"></script>
+</body>
+</html>

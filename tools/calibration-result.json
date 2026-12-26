@@ -1,0 +1,219 @@
+{
+  "date": "2026-12-26T09:54:13.690Z",
+  "gamesPerPair": 100,
+  "model": {
+    "multiPv": 8,
+    "depth": [
+      1,
+      3
+    ],
+    "temperatureCp": [
+      600,
+      110
+    ],
+    "blunderChance": [
+      0.42,
+      0.06
+    ]
+  },
+  "anchor": "Stockfish 19 Lite UCI_Elo 1320, movetime 100 ms",
+  "seconds": 344,
+  "results": [
+    {
+      "level": 1,
+      "vs": "UCI_Elo 1320",
+      "w": 42,
+      "d": 5,
+      "l": 53,
+      "games": 100,
+      "score": 44.5,
+      "share": 0.445,
+      "elo": 1282,
+      "method": "direct"
+    },
+    {
+      "level": 0.9,
+      "vs": "UCI_Elo 1320",
+      "w": 28,
+      "d": 4,
+      "l": 68,
+      "games": 100,
+      "score": 30,
+      "share": 0.3,
+      "elo": 1173,
+      "method": "direct"
+    },
+    {
+      "level": 0.8,
+      "vs": "UCI_Elo 1320",
+      "w": 14,
+      "d": 2,
+      "l": 84,
+      "games": 100,
+      "score": 15,
+      "share": 0.15,
+      "elo": 1019,
+      "method": "direct"
+    },
+    {
+      "level": 0.7,
+      "vs": "UCI_Elo 1320",
+      "w": 4,
+      "d": 2,
+      "l": 94,
+      "games": 100,
+      "score": 5,
+      "share": 0.05,
+      "elo": 789,
+      "method": "chain via level 0.8",
+      "chain": {
+        "vs": "level 0.8",
+        "score": 21,
+        "games": 100,
+        "w": 18,
+        "d": 6,
+        "l": 76
+      }
+    },
+    {
+      "level": 0.6,
+      "vs": "UCI_Elo 1320",
+      "w": 3,
+      "d": 1,
+      "l": 96,
+      "games": 100,
+      "score": 3.5,
+      "share": 0.035,
+      "elo": 768,
+      "method": "chain via level 0.7",
+      "chain": {
+        "vs": "level 0.7",
+        "score": 47,
+        "games": 100,
+        "w": 45,
+        "d": 4,
+        "l": 51
+      }
+    },
+    {
+      "level": 0.5,
+      "vs": "UCI_Elo 1320",
+      "w": 5,
+      "d": 1,
+      "l": 94,
+      "games": 100,
+      "score": 5.5,
+      "share": 0.055,
+      "elo": 672,
+      "method": "chain via level 0.6",
+      "chain": {
+        "vs": "level 0.6",
+        "score": 36.5,
+        "games": 100,
+        "w": 33,
+        "d": 7,
+        "l": 60
+      }
+    },
+    {
+      "level": 0.4,
+      "vs": "UCI_Elo 1320",
+      "w": 1,
+      "d": 2,
+      "l": 97,
+      "games": 100,
+      "score": 2,
+      "share": 0.02,
+      "elo": 591,
+      "method": "chain via level 0.5",
+      "chain": {
+        "vs": "level 0.5",
+        "score": 38.5,
+        "games": 100,
+        "w": 36,
+        "d": 5,
+        "l": 59
+      }
+    },
+    {
+      "level": 0.3,
+      "vs": "UCI_Elo 1320",
+      "w": 1,
+      "d": 2,
+      "l": 97,
+      "games": 100,
+      "score": 2,
+      "share": 0.02,
+      "elo": 588,
+      "method": "chain via level 0.4",
+      "chain": {
+        "vs": "level 0.4",
+        "score": 49.5,
+        "games": 100,
+        "w": 45,
+        "d": 9,
+        "l": 46
+      }
+    },
+    {
+      "level": 0.2,
+      "vs": "UCI_Elo 1320",
+      "w": 0,
+      "d": 0,
+      "l": 100,
+      "games": 100,
+      "score": 0,
+      "share": 0,
+      "elo": 415,
+      "method": "chain via level 0.3",
+      "chain": {
+        "vs": "level 0.3",
+        "score": 27,
+        "games": 100,
+        "w": 23,
+        "d": 8,
+        "l": 69
+      }
+    },
+    {
+      "level": 0.1,
+      "vs": "UCI_Elo 1320",
+      "w": 1,
+      "d": 2,
+      "l": 97,
+      "games": 100,
+      "score": 2,
+      "share": 0.02,
+      "elo": 326,
+      "method": "chain via level 0.2",
+      "chain": {
+        "vs": "level 0.2",
+        "score": 37.5,
+        "games": 100,
+        "w": 32,
+        "d": 11,
+        "l": 57
+      }
+    },
+    {
+      "level": 0,
+      "vs": "UCI_Elo 1320",
+      "w": 0,
+      "d": 0,
+      "l": 100,
+      "games": 100,
+      "score": 0,
+      "share": 0,
+      "elo": 298,
+      "method": "chain via level 0.1",
+      "chain": {
+        "vs": "level 0.1",
+        "score": 46,
+        "games": 100,
+        "w": 40,
+        "d": 12,
+        "l": 48
+      }
+    }
+  ]
+}

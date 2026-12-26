@@ -1,0 +1,7 @@
+node_modules/
+build/
+Payload/
+*.ipa
+ios/WellChess.xcodeproj/
+DerivedData/
+.DS_Store
