@@ -101,6 +101,8 @@ export const PANEL_CSS = `
 .chip { flex: 1; border: 1px solid ${W(0.1)}; background: ${W(0.03)}; color: ${W(0.7)};
   border-radius: 10px; padding: 7px 0; font: 600 12px/1 inherit; cursor: pointer; }
 .chip.on { background: ${W(0.92)}; border-color: #fff; color: #08080a; box-shadow: 0 0 16px ${W(0.3)}; }
+.chips.wrap { flex-wrap: wrap; }
+.chips.wrap .chip { flex: 0 1 auto; padding: 7px 10px; }
 .chip .auto { color: #55595f; font-size: 10px; display: block; margin-top: 3px; }
 input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; background: transparent; margin: 4px 0 0; }
 input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;

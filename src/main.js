@@ -78,6 +78,7 @@ function start() {
     const ctx = {
       fen, userColor, clockSec, plies,
       book: { enabled: settings.book, maxPlies: settings.bookMaxPlies },
+      repertoire: settings.repertoire[userColor],
       elo: settings.elo[pool], scaleOffset: settings.scaleOffset[pool],
       incSec: st.inc || 0, pressure: settings.pressure, predict: settings.predict,
     };
@@ -185,7 +186,7 @@ function start() {
     st.fen = pos.fen;
     const pool = currentPool();
     const key = [pos.fen, userColor, pool, settings.elo[pool], settings.scaleOffset[pool], settings.predict,
-      settings.pressure.enabled, settings.pressure.thresholdSec, settings.pressure.maxEloDrop, settings.book, settings.bookMaxPlies].join('|');
+      settings.pressure.enabled, settings.pressure.thresholdSec, settings.pressure.maxEloDrop, settings.book, settings.bookMaxPlies, settings.repertoire[userColor].join(',')].join('|');
     if (key !== st.key) {
       st.key = key;
       run(pos.fen, userColor, snap.clockBottom, pos.plies);

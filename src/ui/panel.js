@@ -3,10 +3,11 @@ import { UI_ELO_MIN, UI_ELO_MAX, LOW_MODEL_CALIBRATION, ENGINE_ELO_MIN } from '.
 import { formatEval } from '../core/uci.js';
 import iconUrl from '../assets/icon-160.png';
 import { nativeCmd } from '../diag.js';
+import { repertoireFor } from '../core/repertoire.js';
 
 const POOLS = [['auto', 'Авто'], ['bullet', 'Пуля'], ['blitz', 'Блиц'], ['rapid', 'Рапид']];
 const POOL_NAME = { bullet: 'пуля', blitz: 'блиц', rapid: 'рапид' };
-const MODE_NAME = { native: 'UCI_Elo', low: 'модель', full: 'макс', book: 'книга' };
+const MODE_NAME = { native: 'UCI_Elo', low: 'модель', full: 'макс', book: 'книга', repertoire: 'дебют' };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -61,6 +62,14 @@ export class Panel {
       <div class="tg" data-k="book"><div><div class="title">Дебютная книга</div><div class="sub">Теория в первых ходах, слабее рейтинг — раньше выход из книги</div></div><div class="sw"></div></div>
       <div class="tg" data-k="showEvalBar"><div><div class="title">Шкала оценки</div><div class="sub">Полоса у края доски</div></div><div class="sw"></div></div>
       <div class="tg" data-k="pressure.enabled"><div><div class="title">Режим цейтнота</div><div class="sub">Меньше времени — слабее и быстрее, как человек</div></div><div class="sw"></div></div>
+    </div>
+
+    <div class="sec">
+      <div class="title">Дебюты и гамбиты</div>
+      <div class="sub">Подсказка ведёт по выбранной линии, пока соперник в ней. Можно выбрать несколько или ни одного</div>
+      ${[['w', 'За белых'], ['b', 'За чёрных']].map(([side, label]) => `
+      <div class="kv"><span>${label}</span><b class="v-rep-${side}"></b></div>
+      <div class="chips wrap">${repertoireFor(side).map((r) => `<button class="chip" data-rep="${r.id}" data-side="${side}">${esc(r.name)}</button>`).join('')}</div>`).join('')}
     </div>
 
     <div class="sec adv">
@@ -139,6 +148,14 @@ export class Panel {
       });
     }
     for (const c of this.root.querySelectorAll('.chip[data-pool]')) c.addEventListener('click', () => this._set('pool', c.dataset.pool));
+    for (const c of this.root.querySelectorAll('.chip[data-rep]')) {
+      c.addEventListener('click', () => {
+        const ids = this.s.repertoire[c.dataset.side];
+        const i = ids.indexOf(c.dataset.rep);
+        if (i >= 0) ids.splice(i, 1); else ids.push(c.dataset.rep);
+        this._changed('repertoire');
+      });
+    }
     this.$('.elo-range').addEventListener('input', (e) => { this.s.elo[this.pool] = +e.target.value; this._changed('elo', true); });
     this.$('.elo-range').addEventListener('change', () => this._changed('elo'));
     this.$('.adv:not(.diag) .adv-h').addEventListener('click', () => this._set('advancedOpen', !this.s.advancedOpen));
@@ -231,6 +248,8 @@ export class Panel {
       c.classList.toggle('on', s.pool === k);
       c.innerHTML = POOLS.find((p) => p[0] === k)[1] + (k === 'auto' && s.pool === 'auto' ? `<span class="auto">${POOL_NAME[this.pool]}</span>` : '');
     }
+    for (const c of this.root.querySelectorAll('.chip[data-rep]')) c.classList.toggle('on', s.repertoire[c.dataset.side].includes(c.dataset.rep));
+    for (const side of ['w', 'b']) this.$(`.v-rep-${side}`).textContent = s.repertoire[side].length ? `выбрано ${s.repertoire[side].length}` : 'нет';
     const elo = s.elo[this.pool];
     const r = this.$('.elo-range');
     r.value = elo;
@@ -297,7 +316,7 @@ export class Panel {
       san.className = 'san muted';
       lines.innerHTML = '';
     } else if (r.kind === 'own') {
-      this.$('.lbl-main').textContent = r.fromBook ? 'Твой ход · дебютная книга' : 'Твой ход';
+      this.$('.lbl-main').textContent = r.repertoire ? `Твой ход · ${r.repertoire}` : r.fromBook ? 'Твой ход · дебютная книга' : 'Твой ход';
       san.textContent = r.san.move;
       san.className = 'san';
       lines.innerHTML =
@@ -328,6 +347,6 @@ export class Panel {
       this.$('.f-depth').textContent = r.depth;
       this.$('.f-nps').textContent = Math.round((r.nps || 0) / 1000);
     }
-    if (r && r.plan) this.$('.f-mode').textContent = r.fromBook ? 'книга' : r.kind === 'own' ? MODE_NAME[r.plan.mode] : 'прогноз';
+    if (r && r.plan) this.$('.f-mode').textContent = r.repertoire ? 'дебют' : r.fromBook ? 'книга' : r.kind === 'own' ? MODE_NAME[r.plan.mode] : 'прогноз';
   }
 }

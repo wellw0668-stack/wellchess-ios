@@ -61,6 +61,25 @@ test('resolvePosition: no pieces readable (iPhone live game) falls back to the m
   assert.equal(resolvePosition({ ...base, hasMoveList: false, sans: [] }).error, 'board-unreadable');
 });
 
+test('repertoire: every line legal, ids unique, several openings combine', async () => {
+  const { REPERTOIRE } = await import('../src/config/repertoire.js');
+  const { buildBook } = await import('../src/core/book.js');
+  const { repertoireMoves, pickWeighted } = await import('../src/core/repertoire.js');
+  for (const rep of REPERTOIRE) {
+    assert.ok(rep.side === 'w' || rep.side === 'b', rep.id);
+    assert.doesNotThrow(() => buildBook(rep.lines.map((san) => ({ san, w: 1 }))), rep.id);
+  }
+  assert.equal(new Set(REPERTOIRE.map((r) => r.id)).size, REPERTOIRE.length);
+  // Two white openings from the start: both first moves offered, random pick covers both.
+  const start = `${START_PLACEMENT} w KQkq - 0 1`;
+  const both = repertoireMoves(start, ['italian', 'london']);
+  assert.deepEqual(both.map((m) => m.san).sort(), ['d4', 'e4']);
+  assert.equal(pickWeighted(both, () => 0).san, both[0].san);
+  assert.equal(pickWeighted(both, () => 0.999).san, both[1].san);
+  // Nothing chosen: nothing offered.
+  assert.deepEqual(repertoireMoves(start, []), []);
+});
+
 test('orientation from the running clock', async () => {
   const { bottomColourByClock } = await import('../src/core/orient.js');
   const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';

@@ -1,6 +1,7 @@
 import { DEFAULT_PRESSURE, DEFAULT_SCALE_OFFSET, UI_ELO_MIN, UI_ELO_MAX } from './config/strength.js';
 import { clamp } from './core/strength.js';
 import { BOOK } from './config/book.js';
+import { repertoireFor } from './core/repertoire.js';
 
 const KEY = 'wellchess:v1';
 
@@ -14,6 +15,7 @@ export const DEFAULTS = {
   predict: true,                // opponent's expected move + our premove answer
   book: true,                   // opening book for the first moves
   bookMaxPlies: BOOK.defaultMaxPlies,
+  repertoire: { w: [], b: [] }, // chosen opening ids per side (config/repertoire.js); empty = none
   pressure: { ...DEFAULT_PRESSURE },
   panelOpen: false,
   advancedOpen: false,
@@ -26,6 +28,10 @@ function sanitize(s) {
   for (const k of ['enabled', 'showArrows', 'showEvalBar', 'predict', 'book', 'panelOpen', 'advancedOpen']) if (typeof s[k] === 'boolean') out[k] = s[k];
   if (Number.isFinite(s.bookMaxPlies)) out.bookMaxPlies = clamp(Math.round(s.bookMaxPlies), 2, 30);
   if (['auto', 'bullet', 'blitz', 'rapid'].includes(s.pool)) out.pool = s.pool;
+  for (const side of ['w', 'b']) {
+    const ids = s.repertoire?.[side];
+    if (Array.isArray(ids)) out.repertoire[side] = [...new Set(ids)].filter((id) => repertoireFor(side).some((r) => r.id === id));
+  }
   for (const p of ['bullet', 'blitz', 'rapid']) {
     if (Number.isFinite(s.elo?.[p])) out.elo[p] = clamp(Math.round(s.elo[p]), UI_ELO_MIN, UI_ELO_MAX);
     if (Number.isFinite(s.scaleOffset?.[p])) out.scaleOffset[p] = clamp(Math.round(s.scaleOffset[p]), -800, 800);

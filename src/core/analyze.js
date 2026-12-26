@@ -3,14 +3,16 @@ import { pickLowModel, lineForMove } from './select.js';
 import { whitePov } from './uci.js';
 import { fenAfter, isLegalUci, uciToSan, turnOf, complexityOf } from './position.js';
 import { bookMoves, bookDepth, pickBook } from './book.js';
+import { repertoireMoves, pickWeighted } from './repertoire.js';
 
 const BOOK_EVAL_MS = 500; // short search used only for the eval bar while the book plays
 
-/** Extend `pv` with the most popular book replies while the positions stay in the book. */
-function extendFromBook(fen, pv, need) {
+/** Extend `pv` with the chosen openings' moves, then the most popular book replies, while either has the position. */
+function extendFromBook(fen, pv, need, repIds = null, bookOn = true) {
   const out = pv.slice();
   while (out.length < need) {
-    const next = bookMoves(fenAfter(fen, out))[0];
+    const at = fenAfter(fen, out);
+    const next = repertoireMoves(at, repIds)[0] || (bookOn ? bookMoves(at)[0] : null);
     if (!next) break;
     out.push(next.uci);
   }
@@ -20,9 +22,10 @@ function extendFromBook(fen, pv, need) {
 /**
  * One analysis pass.
  * ctx: { fen, userColor, elo (chess.com), scaleOffset, clockSec (user's), incSec, pressure, predict,
- *        plies (null if unknown), book: {enabled, maxPlies} }
+ *        plies (null if unknown), book: {enabled, maxPlies}, repertoire: [opening ids for userColor] }
  * Returns null when superseded, else:
- * { kind:'own'|'opponent', turn, move, reply, answer, san:{move,reply,answer}, eval, depth, nodes, nps, plan, eff, think, fromBook }
+ * { kind:'own'|'opponent', turn, move, reply, answer, san:{move,reply,answer}, eval, depth, nodes, nps, plan, eff, think, fromBook,
+ *   repertoire: name of the chosen opening the move comes from, or null }
  */
 export async function analyze(engine, ctx, onProgress, rng = Math.random) {
   const turn = turnOf(ctx.fen);
@@ -32,15 +35,20 @@ export async function analyze(engine, ctx, onProgress, rng = Math.random) {
   const complexity = complexityOf(ctx.fen);
   const think = thinkTimeMs(ctx.clockSec, ctx.incSec, eff.pressure, ctx.pressure, complexity, rng);
 
-  // Opening book.
+  // Openings the user chose for this side come first, without the rating-based depth limit; then the general book.
+  const repIds = ctx.repertoire && ctx.repertoire.length ? ctx.repertoire : null;
+  const rep = repertoireMoves(ctx.fen, repIds);
   const book = ctx.book && ctx.book.enabled ? bookMoves(ctx.fen) : [];
   const bookAllowed = book.length > 0 && (ctx.plies == null || ctx.plies < bookDepth(eff.engineElo, ctx.book.maxPlies));
+  let repertoire = null;
 
   let plan, res, pv;
-  if (bookAllowed) {
-    const first = own ? pickBook(book, eff.engineElo, rng) : book[0];
-    pv = extendFromBook(ctx.fen, [first.uci], need);
-    plan = { mode: 'book', multiPv: 1, movetime: Math.min(think, BOOK_EVAL_MS) };
+  if (rep.length || bookAllowed) {
+    let first;
+    if (rep.length) { first = own ? pickWeighted(rep, rng) : rep[0]; repertoire = first.names.join(' / '); }
+    else first = own ? pickBook(book, eff.engineElo, rng) : book[0];
+    pv = extendFromBook(ctx.fen, [first.uci], need, repIds, bookAllowed);
+    plan = { mode: rep.length ? 'repertoire' : 'book', multiPv: 1, movetime: Math.min(think, BOOK_EVAL_MS) };
     res = await engine.search(ctx.fen, { mode: 'full', multiPv: 1, movetime: plan.movetime }, onProgress);
     if (res.stale) return null;
   } else {
@@ -70,7 +78,8 @@ export async function analyze(engine, ctx, onProgress, rng = Math.random) {
   const out = {
     kind: own ? 'own' : 'opponent',
     turn,
-    fromBook: bookAllowed,
+    fromBook: !repertoire && bookAllowed,
+    repertoire,
     move: pv[0] || null,
     reply: pv[1] || null,
     answer: own ? pv[2] || null : null,
