@@ -213,3 +213,102 @@ test('complexity and think time', async () => {
 test('uciToSan', () => {
   assert.deepEqual(uciToSan(`${START_PLACEMENT} w KQkq - 0 1`, ['e2e4', 'c7c5', 'g1f3']), ['e4', 'c5', 'Nf3']);
 });
+
+test('replay cache: extends, takes back, survives a bad move', () => {
+  assert.equal(replay(['e4', 'e5']).history.length, 2);
+  const longer = replay(['e4', 'e5', 'Nf3']);
+  assert.deepEqual(longer.history, ['e2e4', 'e7e5', 'g1f3']);
+  assert.equal(replay(['e4', 'e5', 'Nf3', 'Zz9']), null);
+  assert.deepEqual(replay(['e4', 'e5', 'Nf3']), longer);
+  assert.deepEqual(replay(['e4']).history, ['e2e4']);
+  assert.deepEqual(replay(['d4', 'd5']).history, ['d2d4', 'd7d5']);
+});
+
+test('same game: takeback yes, rematch no; stored facts only for the same game', async () => {
+  const { isSameGame } = await import('../src/core/position.js');
+  const { restoreGame } = await import('../src/core/session.js');
+  const game = replay(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5']).history;
+  assert.equal(isSameGame(game, game.slice(0, 4)), true);
+  assert.equal(isSameGame(game.slice(0, 4), game), true);
+  assert.equal(isSameGame(game, []), false);
+  assert.equal(isSameGame(game, game.slice(0, 1)), false);
+  assert.equal(isSameGame(game, ['d2d4']), false);
+  const raw = JSON.stringify({ path: '/game/1', history: game, baseSec: 180, inc: 2, bottomByClock: 'b', side: 'x' });
+  assert.deepEqual(restoreGame(raw, '/game/1', game), { baseSec: 180, inc: 2, bottomByClock: 'b', side: null, gameId: null });
+  assert.equal(restoreGame(raw, '/game/2', game), null);
+  assert.equal(restoreGame(raw, '/game/1', game.slice(0, 2)), null); // fewer moves: a rematch, not this game
+  assert.equal(restoreGame('broken', '/game/1', game), null);
+});
+
+test('engine driver: silent engine rejects, then the next search still works', async (t) => {
+  const { Engine } = await import('../src/engine/engine.js');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const sent = [];
+  let mute = true;
+  const tr = { onLine: null, send(c) {
+    sent.push(c);
+    if (c === 'isready') queueMicrotask(() => tr.onLine('readyok'));
+    if (c.startsWith('go') && !mute) queueMicrotask(() => tr.onLine('bestmove e2e4'));
+  } };
+  const e = new Engine(tr);
+  const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  const stuck = assert.rejects(e.search('fen', { mode: 'full', multiPv: 1, movetime: 100 }), /engine silent/);
+  await flush();
+  t.mock.timers.tick(9000);
+  await stuck;
+  mute = false;
+  const r = await e.search('fen', { mode: 'full', multiPv: 1, movetime: 100, searchMoves: ['e2e4'] }, null, ['d2d4']);
+  assert.equal(r.bestmove, 'e2e4');
+  assert.ok(sent.includes('position startpos moves d2d4'));
+  assert.equal(sent.at(-1), 'go movetime 100 searchmoves e2e4');
+});
+
+test('review: marks, accuracy, missing evaluations, finished game', async () => {
+  const { reviewGame, winChance, moveAccuracy, terminalEval } = await import('../src/core/review.js');
+  assert.equal(winChance({ cp: 0 }), 50);
+  assert.ok(winChance({ mate: 3 }) > 95 && winChance({ mate: -3 }) < 5);
+  assert.ok(moveAccuracy(0) > 99.9 && moveAccuracy(100) < 1);
+  // White keeps the balance, Black throws the game away, White gives part of it back.
+  const r = reviewGame(['e4', 'f6', 'd4'], [{ cp: 20 }, { cp: 20 }, { cp: 400 }, { cp: 200 }]);
+  assert.deepEqual(r.moves.map((m) => m.mark), [null, '??', '?']);
+  assert.deepEqual([r.counts.b['??'], r.counts.w['?'], r.pending], [1, 1, 0]);
+  assert.ok(r.accuracy.w > r.accuracy.b);
+  // A move next to an unknown evaluation is not judged.
+  const gap = reviewGame(['e4', 'f6', 'd4'], [{ cp: 20 }, undefined, { cp: 400 }, { cp: 400 }]);
+  assert.deepEqual([gap.moves.map((m) => m.ply), gap.pending], [[3], 1]);
+  assert.deepEqual(terminalEval('rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3'), { mate: -1 });
+  assert.deepEqual(terminalEval('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1'), { cp: 0 });
+  assert.equal(terminalEval(`${START_PLACEMENT} w KQkq - 0 1`), null);
+});
+
+test('replay keeps clean SAN and every position', () => {
+  const r = replay(['e4', '♞f6?!']);
+  assert.deepEqual(r.played, ['e4', 'Nf6']);
+  assert.equal(r.fens.length, 3);
+  assert.equal(r.fens[0], `${START_PLACEMENT} w KQkq - 0 1`);
+  assert.equal(r.fens[2], r.fen);
+});
+
+test('spoken moves', async () => {
+  const { spokenMove } = await import('../src/core/speech.js');
+  assert.equal(spokenMove('Nxf7+'), 'knight takes F 7, check');
+  assert.equal(spokenMove('e4'), 'E 4');
+  assert.equal(spokenMove('exd5'), 'pawn E takes D 5');
+  assert.equal(spokenMove('Rad1'), 'rook A to D 1');
+  assert.equal(spokenMove('O-O-O#'), 'castle queenside, checkmate');
+  assert.equal(spokenMove('e8=Q'), 'E 8, promote to queen');
+});
+
+test('games journal: updates one entry per game, skips short and unfinished reviews', async () => {
+  const { recordGame, parseGames, averageAccuracy } = await import('../src/core/games.js');
+  const rv = (n, w, pending = 0) => ({ moves: Array(n).fill({}), pending, accuracy: { w, b: 50 } });
+  let g = recordGame([], 100, 'w', rv(12, 80));
+  g = recordGame(g, 100, 'w', rv(14, 90));
+  g = recordGame(g, 200, 'b', rv(20, 70));
+  assert.deepEqual(g.map((x) => [x.id, x.own, x.plies]), [[200, 50, 20], [100, 90, 14]]);
+  assert.equal(averageAccuracy(g), 70);
+  assert.equal(recordGame(g, 300, 'w', rv(4, 99)), g);
+  assert.equal(recordGame(g, 300, 'w', rv(40, 99, 2)), g);
+  assert.deepEqual(parseGames(JSON.stringify(g)), g);
+  assert.deepEqual(parseGames('[{"id":"x"}, null]'), []);
+});

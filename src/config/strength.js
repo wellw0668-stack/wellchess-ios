@@ -34,7 +34,7 @@ export const LOW_MODEL = {
 // (roughly +-40 Elo per step at 100 games; the bottom of the table is the least certain).
 export const LOW_MODEL_CALIBRATION = {
   measured: true,
-  source: '2026-12-26, 100 партий на матч, якорь UCI_Elo 1320',
+  source: '2026-12-26, 100 games per match, anchored to UCI_Elo 1320',
   points: [
     { level: 0.0, elo: 298 },
     { level: 0.1, elo: 326 },
@@ -75,4 +75,21 @@ export const THINK = {
   maxMs: 3000,
   movesToGo: 40,
   incrementShare: 0.5,
+};
+
+// Live review: search time for the one evaluation stored per position. Design value.
+export const REVIEW_MS = 200;
+
+// Threat warning: what the opponent would play if we passed. Design values (uncalibrated).
+export const THREAT = {
+  minGainCp: 200,      // passing alone costs something, so only a clear gain counts as a threat
+  searchMs: 200,
+};
+
+// Premove safety check on the opponent's turn. Design values (uncalibrated).
+export const PREMOVE = {
+  alternatives: 3,     // other opponent moves to check
+  altWindowCp: 120,    // only moves this close to their best one are considered likely
+  maxLossCp: 150,      // the premove is risky if it loses more than this against one of them
+  checkMs: 80,         // search time per checked move
 };

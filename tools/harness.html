@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,7 +14,7 @@
   .move-time-content { background: #fff; color: #111; font: 700 22px monospace; padding: 4px 10px; border-radius: 4px; }
   wc-chess-board { display: block; position: relative; width: min(560px, 92vw); aspect-ratio: 1; background:
     repeating-conic-gradient(#ebecd0 0 25%, #779556 0 50%) 0 0 / 25% 25%; }
-  .piece { position: absolute; width: 12.5%; height: 12.5%; display: flex; align-items: center; justify-content: center; font-size: min(52px, 9vw); line-height: 1; }
+  .piece, .pc { position: absolute; width: 12.5%; height: 12.5%; display: flex; align-items: center; justify-content: center; font-size: min(52px, 9vw); line-height: 1; }
   .highlight { position: absolute; width: 12.5%; height: 12.5%; background: rgba(255,255,51,.45); }
   .side { width: 260px; }
   .node { display: inline-block; padding: 2px 6px; }
@@ -31,12 +31,12 @@
   </div>
   <div class="col side">
     <wc-simple-move-list class="play-controller-moveList move-list chessboard-pkg-move-list-component"></wc-simple-move-list>
-    <input id="san" placeholder="ход (SAN), Enter">
-    <button id="rnd">Случайный ход</button>
-    <button id="flip">Играть чёрными (перевернуть)</button>
-    <button id="press">Мои часы → 1:30</button>
-    <button id="press2">Мои часы → 0:15</button>
-    <button id="new">Новая партия</button>
+    <input id="san" placeholder="move (SAN), Enter">
+    <button id="rnd">Random move</button>
+    <button id="flip">Play Black (flip)</button>
+    <button id="press">My clock → 1:30</button>
+    <button id="press2">My clock → 0:15</button>
+    <button id="new">New game</button>
     <div id="fen" style="font: 11px monospace; word-break: break-all"></div>
   </div>
 </div>
@@ -45,10 +45,12 @@
   const GLYPH = { wk: '♔', wq: '♕', wr: '♖', wb: '♗', wn: '♘', wp: '♙', bk: '♚', bq: '♛', br: '♜', bb: '♝', bn: '♞', bp: '♟' };
   const board = document.querySelector('wc-chess-board');
   const list = document.querySelector('wc-simple-move-list');
+  // ?canvas: pieces and orientation are not readable, like an iPhone live game.
+  const canvas = new URLSearchParams(location.search).has('canvas');
   let g = new Chess(), flipped = false, clocks = { w: 600, b: 600 }, last = null;
   const pos = (file, rank) => flipped ? [(8 - file) * 100, (rank - 1) * 100] : [(file - 1) * 100, (8 - rank) * 100];
   function render() {
-    board.classList.toggle('flipped', flipped);
+    board.classList.toggle('flipped', flipped && !canvas);
     board.replaceChildren();
     if (last) for (const sq of [last.from, last.to]) {
       const f = sq.charCodeAt(0) - 96, r = +sq[1];
@@ -59,7 +61,7 @@
       if (!p) return;
       const f = j + 1, r = 8 - i;
       const d = document.createElement('div');
-      d.className = `piece ${p.color}${p.type} square-${f}${r}`;
+      d.className = canvas ? 'pc' : `piece ${p.color}${p.type} square-${f}${r}`;
       const [x, y] = pos(f, r); d.style.transform = `translate(${x}%, ${y}%)`;
       d.textContent = GLYPH[p.color + p.type];
       board.appendChild(d);
@@ -80,6 +82,10 @@
   document.getElementById('press').onclick = () => { clocks[flipped ? 'b' : 'w'] = 90; render(); };
   document.getElementById('press2').onclick = () => { clocks[flipped ? 'b' : 'w'] = 15; render(); };
   document.getElementById('new').onclick = () => { g = new Chess(); last = null; clocks = { w: 600, b: 600 }; render(); };
+  // ?moves=e4,c5&flip: open in the middle of a game; the list fills after a moment, like a page reload.
+  const q = new URLSearchParams(location.search);
+  if (q.has('flip')) flipped = true;
+  if (q.has('moves')) { clocks = { w: 200, b: 190 }; setTimeout(() => { for (const m of q.get('moves').split(',')) play(m); }, 1500); }
   window.harness = { play, get fen() { return g.fen(); } };
   render();
 </script>

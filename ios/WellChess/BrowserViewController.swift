@@ -147,6 +147,12 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
                 // The edge-swipe back gesture fires when a piece on the a- or h-file is dragged from the screen edge.
                 let onBoard = body["on"] as? Bool ?? false
                 webView.allowsBackForwardNavigationGestures = !onBoard
+                // Keep the screen on while a board is open: thinking over a move involves no touches.
+                UIApplication.shared.isIdleTimerDisabled = onBoard
+            case "haptic":
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            case "restartEngine":
+                engine.suspend(for: 0.5)
             case "adblock":
                 let on = body["on"] as? Bool ?? true
                 ContentBlocker.isEnabled = on
@@ -247,19 +253,19 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
             return
         }
         let alert = UIAlertController(
-            title: "Страница снова выгружена",
-            message: "iOS закрывает страницу chess.com второй раз за минуту (обычно из-за нехватки памяти). Можно перезагрузить её или проверить, повторится ли это без WellChess.",
+            title: "Page unloaded again",
+            message: "iOS closed the chess.com page twice within a minute, usually because memory ran low. Reload it, or check whether it happens without WellChess.",
             preferredStyle: .alert)
         // Reloading the same heavy page usually dies again; the home page is light and breaks the loop.
-        alert.addAction(UIAlertAction(title: "На главную", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: "Home page", style: .default) { [weak self] _ in
             self?.log("reload", "home after kill alert")
             self?.webView.load(URLRequest(url: Self.startURL))
         })
-        alert.addAction(UIAlertAction(title: "Перезагрузить", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: "Reload", style: .default) { [weak self] _ in
             self?.log("reload", "after kill alert")
             self?.webView.reload()
         })
-        alert.addAction(UIAlertAction(title: "Без WellChess (до перезапуска)", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: "Without WellChess (until restart)", style: .default) { [weak self] _ in
             guard let self else { return }
             self.log("safe-mode")
             self.webView.configuration.userContentController.removeAllUserScripts()
@@ -281,7 +287,7 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
                  initiatedByFrame frame: WKFrameInfo) async -> Bool {
         await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
             let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Отмена", style: .cancel) { _ in done.resume(returning: false) })
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in done.resume(returning: false) })
             alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in done.resume(returning: true) })
             present(alert, animated: true)
         }

@@ -62,11 +62,6 @@ function flippedByCoordinates(board) {
   return null;
 }
 
-/**
- * Orientation from the clocks: chess.com marks black's clock container with `move-time-dark`
- * (measured 2026-12-26 on the mobile layout: black bot on top had it, white guest at the bottom did not).
- * Needed on iPhone live games, where pieces and coordinates are drawn on a canvas.
- */
 /** Colour hint from the classes of a clock element and up to 5 ancestors: true black, false white, null unknown. */
 function clockColour(el) {
   for (let n = el, i = 0; n && i < 6; n = n.parentElement, i++) {
@@ -86,11 +81,16 @@ export function clockClasses(rect) {
     if (!r.height) continue;
     const chain = [];
     for (let n = el, i = 0; n && i < 3; n = n.parentElement, i++) chain.push(classOf(n).split(/\s+/).slice(0, 3).join('.'));
-    out.push(`${r.top + r.height / 2 < rect.top + rect.height / 2 ? 'верх' : 'низ'}:${chain.join('<')}`);
+    out.push(`${r.top + r.height / 2 < rect.top + rect.height / 2 ? 'top' : 'bottom'}:${chain.join('<')}`);
   }
   return out.slice(0, 4).join(' | ');
 }
 
+/**
+ * Orientation from the clocks: chess.com marks black's clock container with `move-time-dark`
+ * (measured 2026-12-26 on the mobile layout of a bot game). iPhone live games do not mark it;
+ * there main.js uses the running clock instead.
+ */
 function flippedByClocks(rect) {
   let top = null, bottom = null;
   for (const el of document.querySelectorAll(D.clockCandidates)) {
@@ -129,6 +129,7 @@ function isFlipped(board, pieces, rect) {
 
 function nodeSan(node) {
   const span = node.querySelector(D.moveNodeText) || node;
+  if (!span.querySelector(D.figurine)) return span.textContent.trim();
   const clone = span.cloneNode(true);
   for (const f of clone.querySelectorAll(D.figurine)) f.replaceWith(document.createTextNode(f.getAttribute('data-figurine') || ''));
   return clone.textContent.trim();
@@ -181,7 +182,7 @@ function readHighlights(board) {
 /** Short description of the board's children, for the diagnostics trace when no pieces are found. */
 function describeBoard(board) {
   const kids = [...board.children].slice(0, 6).map((c) => `${c.tagName.toLowerCase()}${classOf(c) ? '.' + classOf(c).split(/\s+/)[0] : ''}`);
-  return `${kids.join(' ') || 'пусто'}${board.shadowRoot ? ' +shadow' : ''}, canvas ${board.querySelectorAll('canvas').length}`;
+  return `${kids.join(' ') || 'empty'}${board.shadowRoot ? ' +shadow' : ''}, canvas ${board.querySelectorAll('canvas').length}`;
 }
 
 /** One consistent snapshot of everything the analyzer needs, or null if no board is on the page. */

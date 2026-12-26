@@ -1,5 +1,16 @@
 import { parseInfo, parseBestmove, collectLines } from '../core/uci.js';
 
+const SILENT_MS = 8000;       // no bestmove this long after the search time: the engine is stuck
+const MAX_COMMAND = 4000;     // the app relays commands up to 4096 characters
+
+function positionCommand(fen, history) {
+  if (history && history.length) {
+    const cmd = `position startpos moves ${history.join(' ')}`;
+    if (cmd.length <= MAX_COMMAND) return cmd;
+  }
+  return `position fen ${fen}`;
+}
+
 /**
  * UCI driver over any line transport: transport.send(cmd); transport.onLine = (line) => ...
  * One search at a time; a new search stops the running one first.
@@ -29,9 +40,9 @@ export class Engine {
 
   _wait(test, timeoutMs = 10000) {
     return new Promise((resolve, reject) => {
-      const w = { test, resolve };
+      const w = { test, resolve: (line) => { clearTimeout(timer); resolve(line); } };
       this.waiters.push(w);
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         const i = this.waiters.indexOf(w);
         if (i >= 0) { this.waiters.splice(i, 1); reject(new Error('engine timeout')); }
       }, timeoutMs);
@@ -74,10 +85,12 @@ export class Engine {
   }
 
   /**
-   * plan: {mode:'native'|'low'|'full', elo?, multiPv, movetime, depth?}
+   * plan: {mode:'native'|'low'|'full', elo?, multiPv, movetime, depth?, searchMoves?}
+   * history: UCI moves from the start position to `fen`, or null. With it the engine sees repetitions.
    * Resolves {lines, bestmove, stale}. stale=true when a newer search superseded this one.
+   * Rejects when the engine stays silent well past the search time.
    */
-  search(fen, plan, onInfo) {
+  search(fen, plan, onInfo, history = null) {
     const gen = ++this.gen;
     if (this.current && !this.current.stopSent) { this.current.stopSent = true; this.t.send('stop'); }
     const run = async () => {
@@ -93,11 +106,16 @@ export class Engine {
       await this.ready();
       if (gen !== this.gen) return { lines: [], bestmove: null, stale: true };
       const res = new Promise((resolve) => { this.current = { gen, lines: [], onInfo, resolve }; });
-      this.t.send(`position fen ${fen}`);
-      let go = `go movetime ${Math.max(50, plan.movetime | 0)}`;
+      this.t.send(positionCommand(fen, history));
+      const movetime = Math.max(50, plan.movetime | 0);
+      let go = `go movetime ${movetime}`;
       if (plan.depth) go += ` depth ${plan.depth}`;
+      if (plan.searchMoves) go += ` searchmoves ${plan.searchMoves.join(' ')}`; // takes the rest of the line
       this.t.send(go);
-      const r = await res;
+      let watchdog;
+      const silent = new Promise((_, reject) => { watchdog = setTimeout(() => reject(new Error('engine silent')), movetime + SILENT_MS); });
+      let r;
+      try { r = await Promise.race([res, silent]); } catch (e) { this.current = null; throw e; } finally { clearTimeout(watchdog); }
       return { ...r, stale: gen !== this.gen };
     };
     const p = this.chain.then(run, run);

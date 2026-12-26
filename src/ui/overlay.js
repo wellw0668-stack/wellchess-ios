@@ -7,6 +7,7 @@ const STYLE = {
   move:   { color: COLORS.glow,    width: 0.19, head: 0.46, headW: 0.5,  opacity: 0.96, dash: null,        glow: true,  target: true },
   reply:  { color: COLORS.reply,   width: 0.13, head: 0.36, headW: 0.38, opacity: 0.88, dash: null,        glow: false, target: false },
   answer: { color: COLORS.premove, width: 0.13, head: 0.36, headW: 0.38, opacity: 0.92, dash: '0.2 0.13', glow: false, target: false },
+  risky:  { color: COLORS.warn,    width: 0.13, head: 0.36, headW: 0.38, opacity: 0.92, dash: '0.2 0.13', glow: false, target: false },
 };
 const OUTLINE = 0.075; // dark rim so white arrows stay visible on light squares
 
@@ -56,14 +57,23 @@ export class Overlay {
 
   hide() { this.ov.style.display = 'none'; this.rectKey = ''; }
 
-  /** arrows: [{uci, kind, label}] kind in move|reply|answer. ev: white-POV eval or null. */
-  draw({ arrows, flipped, ev, showArrows, showBar }) {
+  /** arrows: [{uci, kind, label}] kind in move|reply|answer|risky (a premove that fails against another reply). ev: white-POV eval or null.
+   *  mark: {sq, text} for the last move, or null. threat: square the opponent aims at, or null. */
+  draw({ arrows, mark = null, threat = null, flipped, ev, showArrows, showBar }) {
     const visible = showArrows ? arrows.filter((a) => a.uci) : [];
-    const key = JSON.stringify([visible, flipped]);
+    const key = JSON.stringify([visible, mark, threat, flipped]);
     if (key !== this.drawKey) {
-      const fresh = this.drawKey !== '' || visible.length > 0;
+      // Fade in only a new hint; the prediction arrows that arrive later must not make it blink.
+      const main = visible[0] ? visible[0].uci : '';
+      const fresh = main !== this.mainKey;
+      this.mainKey = main;
       this.drawKey = key;
       this.svg.replaceChildren();
+      if (threat) {
+        const c = squareCenter(threat, flipped);
+        this.svg.appendChild(el('circle', { cx: c.x, cy: c.y, r: 0.43, fill: 'none', stroke: 'rgba(0,0,0,0.6)', 'stroke-width': 0.13 }));
+        this.svg.appendChild(el('circle', { class: 'threat', cx: c.x, cy: c.y, r: 0.43, fill: 'none', stroke: COLORS.reply, 'stroke-width': 0.07 }));
+      }
       if (visible.length) {
         this.svg.appendChild(el('defs', {})).innerHTML =
           `<filter id="wcGlow" x="-50%" y="-50%" width="200%" height="200%">
@@ -76,6 +86,7 @@ export class Overlay {
         for (const a of [...visible].reverse()) layer.appendChild(this._arrow(a.uci, STYLE[a.kind], flipped, a.label));
         this.svg.appendChild(layer);
       }
+      if (mark) this.svg.appendChild(this._mark(mark, flipped));
     }
     const barOn = !!(showBar && ev);
     this.bar.style.display = barOn ? 'block' : 'none';
@@ -88,6 +99,18 @@ export class Overlay {
       const whiteBetter = ev.mate != null ? ev.mate > 0 : ev.cp >= 0;
       Object.assign(this.barLabel.style, whiteBetter !== flipped ? { bottom: '4px', top: 'auto' } : { top: '4px', bottom: 'auto' });
     }
+  }
+
+  /** Badge in the top right corner of the square, like an annotation in a chess book. */
+  _mark({ sq, text }, flipped) {
+    const c = squareCenter(sq, flipped);
+    const cx = Math.min(7.78, c.x + 0.36), cy = Math.max(0.22, c.y - 0.36);
+    const g = el('g', {});
+    g.appendChild(el('circle', { cx, cy, r: 0.21, fill: text === '??' ? COLORS.reply : COLORS.warn, stroke: '#08080a', 'stroke-width': 0.04 }));
+    const t = el('text', { x: cx, y: cy + 0.085, 'text-anchor': 'middle', 'font-size': 0.24, 'font-weight': 900, fill: '#08080a', 'font-family': '-apple-system, system-ui, sans-serif' });
+    t.textContent = text;
+    g.appendChild(t);
+    return g;
   }
 
   _arrow(uci, st, flipped, label) {

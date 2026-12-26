@@ -34,19 +34,44 @@ export function normalizeSan(text) {
   return s;
 }
 
-/** Replay SAN moves. Returns {fen, turn, placement, history} or null when a move does not parse. */
+// The page is read several times a second, so the last replay is kept and only new moves are added to it.
+let last = null; // { sans, game, result }
+
+/** Replay SAN moves. Returns {fen, turn, placement, history (UCI moves), played (clean SAN), fens (before the first move and after each)} or null when a move does not parse. */
 export function replay(sans) {
-  const g = new Chess();
-  const history = [];
-  for (const raw of sans) {
+  const extendsLast = last && last.sans.length <= sans.length && last.sans.every((s, i) => s === sans[i]);
+  if (extendsLast && last.sans.length === sans.length) return last.result;
+  const game = extendsLast ? last.game : new Chess();
+  const history = extendsLast ? last.result.history.slice() : [];
+  const played = extendsLast ? last.result.played.slice() : [];
+  const fens = extendsLast ? last.result.fens.slice() : [game.fen()];
+  const from = extendsLast ? last.sans.length : 0;
+  last = null; // `game` is about to change; a failed move must not leave it cached
+  for (const raw of sans.slice(from)) {
     const san = normalizeSan(raw);
     if (!san) continue;
     let mv;
-    try { mv = g.move(san, { strict: false }); } catch { return null; }
+    try { mv = game.move(san, { strict: false }); } catch { return null; }
     if (!mv) return null;
     history.push(mv.lan);
+    played.push(mv.san);
+    fens.push(mv.after);
   }
-  return { fen: g.fen(), turn: g.turn(), placement: g.fen().split(' ')[0], history };
+  const fen = game.fen();
+  const result = { fen, turn: game.turn(), placement: fen.split(' ')[0], history, played, fens };
+  last = { sans: sans.slice(), game, result };
+  return result;
+}
+
+const TAKEBACK_MAX_PLIES = 4;
+
+/** Whether `cur` continues the game `prev` (both UCI histories): moves were added, or a few were taken back. */
+export function isSameGame(prev, cur) {
+  if (!prev || !cur) return false;
+  const [short, long] = prev.length <= cur.length ? [prev, cur] : [cur, prev];
+  if (!short.every((m, i) => m === long[i])) return false;
+  if (cur.length >= prev.length) return true;
+  return cur.length > 0 && prev.length - cur.length <= TAKEBACK_MAX_PLIES;
 }
 
 /**
@@ -96,6 +121,8 @@ export function fenAfter(fen, uciMoves) {
   for (const u of uciMoves) g.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
   return g.fen();
 }
+
+export function hasLegalMove(fen) { return new Chess(fen).moves().length > 0; }
 
 export function turnOf(fen) { return fen.split(' ')[1]; }
 

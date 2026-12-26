@@ -13,11 +13,16 @@ export const DEFAULTS = {
   showArrows: true,
   showEvalBar: true,
   predict: true,                // opponent's expected move + our premove answer
+  marks: true,                  // ?!, ?, ?? on the square of the last move
+  threats: true,                // ring the square the opponent threatens
+  voice: false,                 // say the hint aloud
+  haptic: false,                // tap when the hint is ready
   book: true,                   // opening book for the first moves
   bookMaxPlies: BOOK.defaultMaxPlies,
   repertoire: { w: [], b: [] }, // chosen opening ids per side (config/repertoire.js); empty = none
   pressure: { ...DEFAULT_PRESSURE },
   panelOpen: false,
+  tab: 'play',                  // 'play' | 'review' | 'openings' | 'view' | 'more'
   advancedOpen: false,
   fab: null,                    // {x, y} in viewport px
 };
@@ -25,8 +30,9 @@ export const DEFAULTS = {
 function sanitize(s) {
   const out = structuredClone(DEFAULTS);
   if (!s || typeof s !== 'object') return out;
-  for (const k of ['enabled', 'showArrows', 'showEvalBar', 'predict', 'book', 'panelOpen', 'advancedOpen']) if (typeof s[k] === 'boolean') out[k] = s[k];
+  for (const k of ['enabled', 'showArrows', 'showEvalBar', 'predict', 'marks', 'threats', 'voice', 'haptic', 'book', 'panelOpen', 'advancedOpen']) if (typeof s[k] === 'boolean') out[k] = s[k];
   if (Number.isFinite(s.bookMaxPlies)) out.bookMaxPlies = clamp(Math.round(s.bookMaxPlies), 2, 30);
+  if (['play', 'review', 'openings', 'view', 'more'].includes(s.tab)) out.tab = s.tab;
   if (['auto', 'bullet', 'blitz', 'rapid'].includes(s.pool)) out.pool = s.pool;
   for (const side of ['w', 'b']) {
     const ids = s.repertoire?.[side];
