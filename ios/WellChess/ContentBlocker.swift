@@ -31,7 +31,7 @@ enum ContentBlocker {
     }
 
     static func compile() async throws -> WKContentRuleList {
-        guard let store = WKContentRuleListStore.default() else {
+        guard let store = await WKContentRuleListStore.default() else {
             throw NSError(domain: "WellChess", code: 1, userInfo: [NSLocalizedDescriptionKey: "no rule list store"])
         }
         let list = try await store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: ruleListJSON())
