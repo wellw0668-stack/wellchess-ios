@@ -11,6 +11,25 @@ final class EngineHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
 
     private var loaded = false
     private var pending: [String] = []
+    private var suspended = false
+    private static let engineURL = URL(string: "\(LocalSchemeHandler.scheme)://app/engine/engine.html")!
+
+    /// Unloads the engine page to free its memory, then loads it again after `seconds`.
+    /// Commands sent meanwhile are dropped: the page re-runs its UCI handshake when the engine reports "loaded".
+    func suspend(for seconds: Double) {
+        guard !suspended else { return }
+        suspended = true
+        loaded = false
+        pending.removeAll()
+        webView.load(URLRequest(url: URL(string: "about:blank")!))
+        onStatus?("suspended", "")
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard let self else { return }
+            self.suspended = false
+            self.webView.load(URLRequest(url: Self.engineURL))
+        }
+    }
 
     init(webRoot: URL) {
         let config = WKWebViewConfiguration()
@@ -23,10 +42,11 @@ final class EngineHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         webView.isUserInteractionEnabled = false
         webView.alpha = 0.01 // kept in the view hierarchy so WebKit does not throttle its timers
         if #available(iOS 16.4, *) { webView.isInspectable = true }
-        webView.load(URLRequest(url: URL(string: "\(LocalSchemeHandler.scheme)://app/engine/engine.html")!))
+        webView.load(URLRequest(url: Self.engineURL))
     }
 
     func send(_ command: String) {
+        if suspended { return }
         guard loaded else {
             pending.append(command)
             return
@@ -60,7 +80,7 @@ final class EngineHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         loaded = false
         onStatus?("restarted", "engine process terminated")
-        webView.reload()
+        if !suspended { webView.load(URLRequest(url: Self.engineURL)) }
     }
 }
 

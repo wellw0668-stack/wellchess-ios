@@ -29,8 +29,9 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
 
     private func pushLog() {
         guard webView != nil else { return }
-        webView.callAsyncJavaScript("if (window.__wellchessNativeLog) window.__wellchessNativeLog(events)",
-                                    arguments: ["events": events], in: nil, in: world, completionHandler: nil)
+        webView.callAsyncJavaScript("if (window.__wellchessNativeLog) window.__wellchessNativeLog(events, state)",
+                                    arguments: ["events": events, "state": ["adblock": ContentBlocker.isEnabled]],
+                                    in: nil, in: world, completionHandler: nil)
     }
 
     private func recentKills(within seconds: Double) -> Int {
@@ -41,6 +42,8 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
         log("memory")
+        // Give the memory back to the page: the engine process restarts by itself a few seconds later.
+        engine?.suspend(for: 8)
     }
 
     override func viewDidLoad() {
@@ -97,11 +100,30 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
                 self.log("engine-error", detail)
             } else if kind == "restarted" {
                 self.log("engine-killed")
+            } else if kind == "suspended" {
+                self.log("engine-paused")
             }
         }
 
         log("launch", Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
-        webView.load(URLRequest(url: Self.startURL))
+        Task { @MainActor in
+            await self.applyContentBlocker(ContentBlocker.isEnabled)
+            self.webView.load(URLRequest(url: Self.startURL))
+        }
+    }
+
+    private var ruleList: WKContentRuleList?
+
+    private func applyContentBlocker(_ on: Bool) async {
+        let controller = webView.configuration.userContentController
+        if on {
+            if ruleList == nil {
+                do { ruleList = try await ContentBlocker.compile() } catch { log("adblock-failed", error.localizedDescription) }
+            }
+            if let ruleList { controller.remove(ruleList); controller.add(ruleList) }
+        } else if let ruleList {
+            controller.remove(ruleList)
+        }
     }
 
     // MARK: Bridge
@@ -123,6 +145,14 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
                 // The edge-swipe back gesture fires when a piece on the a- or h-file is dragged from the screen edge.
                 let onBoard = body["on"] as? Bool ?? false
                 webView.allowsBackForwardNavigationGestures = !onBoard
+            case "adblock":
+                let on = body["on"] as? Bool ?? true
+                ContentBlocker.isEnabled = on
+                log("adblock", on ? "on" : "off")
+                Task { @MainActor in
+                    await self.applyContentBlocker(on)
+                    self.webView.reload()
+                }
             case "clearLog":
                 events.removeAll()
                 UserDefaults.standard.removeObject(forKey: Self.logKey)

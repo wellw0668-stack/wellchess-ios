@@ -23,6 +23,9 @@ const KIND_TEXT = {
   reload: 'перезагрузка',
   'safe-mode': 'загрузка без WellChess',
   'js-error': 'ошибка скрипта',
+  'engine-paused': 'движок выгружен на 8 с, чтобы освободить память',
+  adblock: 'блокировка рекламы',
+  'adblock-failed': 'блокировка рекламы не включилась',
 };
 
 export class Diag {
@@ -30,7 +33,12 @@ export class Diag {
     this.nativeEvents = [];
     this.errors = [];
     this.listeners = new Set();
-    window.__wellchessNativeLog = (events) => { if (Array.isArray(events)) { this.nativeEvents = events; this._emit(); } };
+    this.nativeState = null; // { adblock: bool } once the app answers
+    window.__wellchessNativeLog = (events, state) => {
+      if (Array.isArray(events)) this.nativeEvents = events;
+      if (state && typeof state === 'object') this.nativeState = state;
+      this._emit();
+    };
     window.addEventListener('error', (e) => this.error(e.message || String(e.error)));
     window.addEventListener('unhandledrejection', (e) => this.error(`promise: ${e.reason && e.reason.message || e.reason}`));
     nativeCmd('hello'); // asks the app for the stored log
@@ -54,7 +62,7 @@ export class Diag {
       .map((e) => {
         const d = new Date(e.t);
         const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
-        return { time, kind: e.kind, text: KIND_TEXT[e.kind] || e.kind, detail: e.detail || '', bad: ['killed', 'site-reload', 'engine-killed', 'js-error', 'load-failed', 'memory'].includes(e.kind) };
+        return { time, kind: e.kind, text: KIND_TEXT[e.kind] || e.kind, detail: e.detail || '', bad: ['killed', 'site-reload', 'engine-killed', 'js-error', 'load-failed', 'memory', 'adblock-failed'].includes(e.kind) };
       });
   }
 

@@ -81,6 +81,7 @@ export class Panel {
     <div class="sec adv diag">
       <div class="adv-h diag-h"><div class="title">Диагностика</div><span>›</span></div>
       <div class="adv-b">
+        <div class="tg t-adblock"><div><div class="title">Блокировать рекламу</div><div class="sub">Экономит память: без этого iOS может выгружать страницу с ботами</div></div><div class="sw"></div></div>
         <div class="diag-list"></div>
         <div class="diag-btns"><button class="chip d-reload">Обновить страницу</button><button class="chip d-clear">Очистить журнал</button></div>
       </div>
@@ -123,7 +124,11 @@ export class Panel {
 
     this.$('.x').addEventListener('click', () => this._set('panelOpen', false));
     this.$('.master').addEventListener('click', () => this._set('enabled', !this.s.enabled));
-    for (const tg of this.root.querySelectorAll('.tg')) {
+    this.$('.t-adblock').addEventListener('click', () => {
+      const st = this.diag && this.diag.nativeState;
+      if (st) nativeCmd('adblock', { on: !st.adblock });
+    });
+    for (const tg of this.root.querySelectorAll('.tg[data-k]')) {
       tg.addEventListener('click', () => {
         const k = tg.dataset.k;
         if (k === 'pressure.enabled') { this.s.pressure.enabled = !this.s.pressure.enabled; this._changed('pressure'); }
@@ -213,7 +218,7 @@ export class Panel {
     this.$('.panel').classList.toggle('open', s.panelOpen);
     this._updateMini();
     if (s.panelOpen) requestAnimationFrame(() => this._placePanel());
-    for (const tg of this.root.querySelectorAll('.tg')) {
+    for (const tg of this.root.querySelectorAll('.tg[data-k]')) {
       const k = tg.dataset.k;
       const on = k === 'pressure.enabled' ? s.pressure.enabled : !!s[k];
       tg.querySelector('.sw').classList.toggle('on', on);
@@ -254,7 +259,12 @@ export class Panel {
   }
 
   _renderDiag() {
-    if (!this.diag || !this.$('.diag').classList.contains('open')) return;
+    if (!this.diag) return;
+    const st = this.diag.nativeState;
+    const ab = this.$('.t-adblock');
+    ab.style.display = st ? '' : 'none';
+    if (st) ab.querySelector('.sw').classList.toggle('on', !!st.adblock);
+    if (!this.$('.diag').classList.contains('open')) return;
     const lines = this.diag.lines();
     this.$('.diag-list').innerHTML = lines.length
       ? lines.map((l) => `<div class="dl${l.bad ? ' bad' : ''}"><span>${l.time}</span>${esc(l.text)}${l.detail ? `<em>${esc(l.detail)}</em>` : ''}</div>`).join('')
