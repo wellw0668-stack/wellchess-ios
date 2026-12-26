@@ -9,7 +9,17 @@ export const START_PLACEMENT = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
  */
 export function resolvePosition(snap) {
   const placement = placementFromPieces(snap.pieces);
-  if (!placement) return { error: 'board-unreadable' };
+  if (!placement) {
+    // No readable pieces at all (measured on iPhone live games): the move list alone gives the position.
+    // With some pieces read but an inconsistent placement it is a mid-animation frame instead: wait.
+    if (snap.pieces.length === 0 && snap.hasMoveList) {
+      if (!snap.sans.length) return { fen: `${START_PLACEMENT} w KQkq - 0 1`, source: 'start-list', sideKnown: true, plies: 0 };
+      const r = replay(snap.sans);
+      if (r) return { fen: r.fen, source: 'moves-only', sideKnown: true, plies: r.history.length };
+      return { error: 'moves-unreadable' };
+    }
+    return { error: 'board-unreadable' };
+  }
 
   if (snap.sans.length) {
     const r = replay(snap.sans);

@@ -50,6 +50,17 @@ test('resolvePosition: moves path, start path, highlight fallback', () => {
   assert.equal(bad.source, 'board');
 });
 
+test('resolvePosition: no pieces readable (iPhone live game) falls back to the move list', () => {
+  const base = { pieces: [], highlights: [], bottomColor: 'w', hasMoveList: true };
+  const p = resolvePosition({ ...base, sans: ['e4', 'e5'] });
+  assert.equal(p.source, 'moves-only');
+  assert.equal(p.fen.split(' ').slice(0, 2).join(' '), 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w');
+  assert.equal(p.plies, 2);
+  assert.equal(resolvePosition({ ...base, sans: [] }).source, 'start-list');
+  assert.equal(resolvePosition({ ...base, sans: ['e4', 'Ke7??x'] }).error, 'moves-unreadable');
+  assert.equal(resolvePosition({ ...base, hasMoveList: false, sans: [] }).error, 'board-unreadable');
+});
+
 test('fenFromPlacement castling rights from home squares', () => {
   assert.equal(fenFromPlacement(START_PLACEMENT, 'w'), `${START_PLACEMENT} w KQkq - 0 1`);
 });

@@ -129,8 +129,8 @@ function start() {
       overlay.hide(); panel.setStatus('', 'Открой партию на chess.com'); st.key = ''; return;
     }
     const r0 = snap.rect;
-    const seen = `доска ${Math.round(r0.width)}px @${Math.round(r0.left)},${Math.round(r0.top)} (из ${snap.boardCount}), фигур ${snap.pieces.length}/${snap.rawPieceCount}, ` +
-      `низ ${snap.bottomColor}, ходов ${snap.hasMoveList ? snap.sans.length : 'нет списка'}${snap.sans.length ? ` [${snap.sans.slice(-4).join(' ')}]` : ''}, ` +
+    const seen = `доска ${Math.round(r0.width)}px @${Math.round(r0.left)},${Math.round(r0.top)} (из ${snap.boardCount}), фигур ${snap.pieces.length}/${snap.rawPieceCount} (${snap.piecesWhere}${snap.boardInfo ? `: ${snap.boardInfo}` : ''}), ` +
+      `низ ${snap.bottomColor} (${snap.flippedBy}), ходов ${snap.hasMoveList ? snap.sans.length : 'нет списка'}${snap.sans.length ? ` [${snap.sans.slice(-4).join(' ')}]` : ''}, ` +
       `подсветка ${snap.highlights.length}, часы ${snap.clockTop ?? '?'}/${snap.clockBottom ?? '?'}`;
     overlay.setRect(snap.rect);
     st.flipped = snap.flipped;

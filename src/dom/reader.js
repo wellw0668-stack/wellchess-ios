@@ -13,11 +13,13 @@ export function findBoard() {
   return best;
 }
 
-function readPieces(board) {
+const classOf = (el) => (el.className && el.className.baseVal != null ? el.className.baseVal : String(el.className || ''));
+
+function parsePieces(els) {
   const out = [];
-  for (const el of board.querySelectorAll(D.piece)) {
+  for (const el of els) {
     if (el.classList.contains('dragging')) continue;
-    const cls = el.className && el.className.baseVal != null ? el.className.baseVal : String(el.className);
+    const cls = classOf(el);
     const sq = D.pieceSquareRe.exec(cls);
     const ty = D.pieceTypeRe.exec(cls);
     if (!sq || !ty) continue;
@@ -26,7 +28,41 @@ function readPieces(board) {
   return out;
 }
 
-/** true when black is at the bottom. Geometry first (works whatever the class name is), class as fallback. */
+/**
+ * Pieces of the board. Measured on desktop: `.piece` children of wc-chess-board. Measured on iPhone in a
+ * live game (2026-12-26): none there, although the board element, move list and clocks are found. So also
+ * look inside the board's open shadow root, then at `.piece` elements anywhere whose centre lies on the board.
+ */
+function readPieces(board, rect) {
+  let els = board.querySelectorAll(D.piece);
+  if (els.length) return { pieces: parsePieces(els), where: 'board', raw: els.length };
+  if (board.shadowRoot) {
+    els = board.shadowRoot.querySelectorAll(D.piece);
+    if (els.length) return { pieces: parsePieces(els), where: 'shadow', raw: els.length };
+  }
+  const onBoard = [...document.querySelectorAll(D.piece)].filter((el) => {
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    return r.width > 0 && cx > rect.left && cx < rect.right && cy > rect.top && cy < rect.bottom;
+  });
+  return { pieces: parsePieces(onBoard), where: onBoard.length ? 'page' : 'none', raw: onBoard.length };
+}
+
+/** Orientation from the rank labels drawn on the board ("1" below "8" means white at the bottom). */
+function flippedByCoordinates(board) {
+  const roots = [board, board.shadowRoot].filter(Boolean);
+  for (const root of roots) {
+    const texts = [...root.querySelectorAll('text, .coordinate, [class*="coordinate"]')];
+    const one = texts.find((t) => t.textContent.trim() === '1');
+    const eight = texts.find((t) => t.textContent.trim() === '8');
+    if (!one || !eight) continue;
+    const y1 = one.getBoundingClientRect().top, y8 = eight.getBoundingClientRect().top;
+    if (y1 !== y8) return y1 < y8;
+  }
+  return null;
+}
+
+/** true when black is at the bottom. Piece geometry first, then rank labels, then the class name. */
 function isFlipped(board, pieces, rect) {
   const sq = rect.height / 8;
   let votes = 0;
@@ -38,8 +74,10 @@ function isFlipped(board, pieces, rect) {
     const yBlack = rect.top + (p.rank - 0.5) * sq;
     votes += Math.abs(cy - yWhite) <= Math.abs(cy - yBlack) ? -1 : 1;
   }
-  if (votes !== 0) return votes > 0;
-  return board.classList.contains(D.flippedClass);
+  if (votes !== 0) return { flipped: votes > 0, by: 'pieces' };
+  const byCoords = flippedByCoordinates(board);
+  if (byCoords != null) return { flipped: byCoords, by: 'coords' };
+  return { flipped: board.classList.contains(D.flippedClass), by: 'class' };
 }
 
 function nodeSan(node) {
@@ -85,11 +123,18 @@ function clocksByGeometry(rect) {
 
 function readHighlights(board) {
   const out = [];
-  for (const el of board.querySelectorAll(D.highlight)) {
-    const m = D.pieceSquareRe.exec(String(el.className));
+  const els = [...board.querySelectorAll(D.highlight), ...(board.shadowRoot ? board.shadowRoot.querySelectorAll(D.highlight) : [])];
+  for (const el of els) {
+    const m = D.pieceSquareRe.exec(classOf(el));
     if (m) out.push({ file: +m[1], rank: +m[2] });
   }
   return out;
+}
+
+/** Short description of the board's children, for the diagnostics trace when no pieces are found. */
+function describeBoard(board) {
+  const kids = [...board.children].slice(0, 6).map((c) => `${c.tagName.toLowerCase()}${classOf(c) ? '.' + classOf(c).split(/\s+/)[0] : ''}`);
+  return `${kids.join(' ') || 'пусто'}${board.shadowRoot ? ' +shadow' : ''}, canvas ${board.querySelectorAll('canvas').length}`;
 }
 
 /** One consistent snapshot of everything the analyzer needs, or null if no board is on the page. */
@@ -97,8 +142,9 @@ export function readSnapshot() {
   const board = findBoard();
   if (!board) return null;
   const rect = board.getBoundingClientRect();
-  const pieces = readPieces(board);
-  const flipped = isFlipped(board, pieces, rect);
+  const found = readPieces(board, rect);
+  const pieces = found.pieces;
+  const orient = isFlipped(board, pieces, rect);
   const moves = readMoveList();
   let clockTop = clockIn(document.querySelector(D.playerTop));
   let clockBottom = clockIn(document.querySelector(D.playerBottom));
@@ -108,10 +154,11 @@ export function readSnapshot() {
     if (clockBottom == null) clockBottom = g.bottom;
   }
   return {
-    board, rect, flipped,
-    rawPieceCount: board.querySelectorAll(D.piece).length,
+    board, rect, flipped: orient.flipped, flippedBy: orient.by,
+    rawPieceCount: found.raw, piecesWhere: found.where,
+    boardInfo: pieces.length ? '' : describeBoard(board),
     boardCount: document.querySelectorAll(D.board).length,
-    bottomColor: flipped ? 'b' : 'w',
+    bottomColor: orient.flipped ? 'b' : 'w',
     pieces: pieces.map(({ type, file, rank }) => ({ type, file, rank })),
     highlights: readHighlights(board),
     sans: moves.sans, browsing: moves.browsing, hasMoveList: moves.present,
