@@ -36,8 +36,16 @@ function start() {
   const transport = createTransport();
   if (transport) {
     st.engine = new Engine(transport);
-    const boot = () => st.engine.init().then(() => { st.ready = true; st.key = ''; schedule(); })
-      .catch(() => panel.setStatus('err', 'Движок не ответил — перезапусти приложение'));
+    const boot = () => {
+      const t0 = Date.now();
+      return st.engine.init().then(() => {
+        nativeCmd('log', { kind: 'engine-ready', detail: `UCI handshake ${Date.now() - t0} ms` });
+        st.ready = true; st.key = ''; schedule();
+      }).catch((e) => {
+        nativeCmd('log', { kind: 'engine-timeout', detail: String(e && e.message || e).slice(0, 120) });
+        panel.setStatus('err', 'Движок не ответил — перезапусти приложение');
+      });
+    };
     boot();
     // Called by the app when the engine WebView was restarted (its process was killed by iOS).
     window.__wellchessEngineReset = () => { st.ready = false; st.engine.reset(); boot(); };

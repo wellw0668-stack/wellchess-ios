@@ -102,6 +102,8 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
                 self.log("engine-killed")
             } else if kind == "suspended" {
                 self.log("engine-paused")
+            } else if kind == "probe" {
+                self.log("engine-probe", detail)
             }
         }
 
@@ -159,6 +161,10 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
                 pushLog()
             case "hello":
                 pushLog()
+            case "log":
+                // Page-side engine milestones; only known kinds, so the page cannot fill the log with arbitrary text.
+                guard let kind = body["kind"] as? String, ["engine-ready", "engine-timeout"].contains(kind) else { return }
+                log(kind, body["detail"] as? String ?? "")
             default:
                 break
             }

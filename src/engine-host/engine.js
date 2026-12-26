@@ -31,9 +31,25 @@
     if (!flushScheduled) { flushScheduled = true; setTimeout(flush, 40); }
   }
 
+  // Self-test for the diagnostics log: can this page fetch the wasm through the app's URL scheme,
+  // and how long until the worker prints its first line.
+  var started = Date.now();
+  var firstLine = false;
+  try {
+    fetch('stockfish-19-lite-single.wasm').then(function (r) {
+      return r.arrayBuffer().then(function (b) {
+        post({ status: 'probe', detail: 'wasm HTTP ' + r.status + ', ' + b.byteLength + ' B, ' + (r.headers.get('content-type') || '?') });
+      });
+    }).catch(function (e) { post({ status: 'probe', detail: 'wasm fetch failed: ' + e }); });
+  } catch (e) { post({ status: 'probe', detail: 'fetch unavailable: ' + e }); }
+
   try {
     worker = new Worker('stockfish-19-lite-single.js');
-    worker.onmessage = function (e) { onLine(e.data); };
+    worker.onmessage = function (e) {
+      if (!firstLine) { firstLine = true; post({ status: 'probe', detail: 'first engine line after ' + (Date.now() - started) + ' ms: ' + String(e.data).slice(0, 80) }); }
+      onLine(e.data);
+    };
+    worker.onmessageerror = function () { post({ status: 'error', detail: 'worker message error' }); };
     worker.onerror = function (e) { post({ status: 'error', detail: String(e.message || e) }); };
     for (var i = 0; i < pending.length; i++) worker.postMessage(pending[i]);
     pending = [];

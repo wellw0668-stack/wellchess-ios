@@ -25,6 +25,9 @@ const KIND_TEXT = {
   'js-error': 'ошибка скрипта',
   'engine-paused': 'движок выгружен на 8 с, чтобы освободить память',
   adblock: 'блокировка рекламы',
+  'engine-probe': 'проверка движка',
+  'engine-ready': 'движок готов',
+  'engine-timeout': 'движок не ответил',
   'adblock-failed': 'блокировка рекламы не включилась',
 };
 
@@ -62,7 +65,7 @@ export class Diag {
       .map((e) => {
         const d = new Date(e.t);
         const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
-        return { time, kind: e.kind, text: KIND_TEXT[e.kind] || e.kind, detail: e.detail || '', bad: ['killed', 'site-reload', 'engine-killed', 'js-error', 'load-failed', 'memory', 'adblock-failed'].includes(e.kind) };
+        return { time, kind: e.kind, text: KIND_TEXT[e.kind] || e.kind, detail: e.detail || '', bad: ['killed', 'site-reload', 'engine-killed', 'js-error', 'load-failed', 'memory', 'adblock-failed', 'engine-timeout', 'engine-error'].includes(e.kind) };
       });
   }
 
