@@ -61,6 +61,20 @@ test('resolvePosition: no pieces readable (iPhone live game) falls back to the m
   assert.equal(resolvePosition({ ...base, hasMoveList: false, sans: [] }).error, 'board-unreadable');
 });
 
+test('orientation from the running clock', async () => {
+  const { bottomColourByClock } = await import('../src/core/orient.js');
+  const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+  // Black to move and the bottom clock runs: black is at the bottom.
+  assert.equal(bottomColourByClock({ fen: afterE4, top: 600, bottom: 595 }, { fen: afterE4, top: 600, bottom: 594 }), 'b');
+  // Black to move and the top clock runs: white is at the bottom.
+  assert.equal(bottomColourByClock({ fen: afterE4, top: 595, bottom: 600 }, { fen: afterE4, top: 594, bottom: 600 }), 'w');
+  // Position changed between the readings, both or neither clock moved, unread clock: no verdict.
+  assert.equal(bottomColourByClock({ fen: `${START_PLACEMENT} w KQkq - 0 1`, top: 600, bottom: 600 }, { fen: afterE4, top: 600, bottom: 599 }), null);
+  assert.equal(bottomColourByClock({ fen: afterE4, top: 600, bottom: 600 }, { fen: afterE4, top: 599, bottom: 599 }), null);
+  assert.equal(bottomColourByClock({ fen: afterE4, top: 600, bottom: 600 }, { fen: afterE4, top: 600, bottom: 600 }), null);
+  assert.equal(bottomColourByClock({ fen: afterE4, top: null, bottom: 600 }, { fen: afterE4, top: null, bottom: 599 }), null);
+});
+
 test('fenFromPlacement castling rights from home squares', () => {
   assert.equal(fenFromPlacement(START_PLACEMENT, 'w'), `${START_PLACEMENT} w KQkq - 0 1`);
 });

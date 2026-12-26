@@ -10,6 +10,8 @@ import { Overlay } from './ui/overlay.js';
 import { Panel } from './ui/panel.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { Diag, nativeCmd } from './diag.js';
+import { bottomColourByClock } from './core/orient.js';
+import { clockClasses } from './dom/reader.js';
 
 function start() {
   if (window.__wellchessStarted) return;
@@ -133,7 +135,7 @@ function start() {
       `низ ${snap.bottomColor} (${snap.flippedBy}), ходов ${snap.hasMoveList ? snap.sans.length : 'нет списка'}${snap.sans.length ? ` [${snap.sans.slice(-4).join(' ')}]` : ''}, ` +
       `подсветка ${snap.highlights.length}, часы ${snap.clockTop ?? '?'}/${snap.clockBottom ?? '?'}`;
     overlay.setRect(snap.rect);
-    st.flipped = snap.flipped;
+    st.flipped = (snap.flippedBy === 'pieces' || snap.flippedBy === 'coords' || !st.bottomByClock) ? snap.flipped : st.bottomByClock === 'b';
     panel.setPool(currentPool(), settings.pool === 'auto');
 
     if (!transport) { trace(`${seen} · нет моста к движку`); panel.setStatus('err', 'Движок доступен только в приложении WellChess'); return; }
@@ -149,18 +151,29 @@ function start() {
       trace(`${seen} · позиция: ${pos.error} (${placementProblem(snap.pieces)})`);
       return;
     }
-    trace(`${seen} · позиция из ${pos.source}, ход ${turnOf(pos.fen)} · ${st.lastRun || 'анализ ещё не запускался'}`);
 
     // New game: move list restarted.
     if (pos.plies != null && (pos.plies === 0 || (st.plies != null && pos.plies < st.plies))) {
-      if (st.plies !== 0) { st.engine.newGame(); st.baseSec = null; st.inc = null; }
+      if (st.plies !== 0) { st.engine.newGame(); st.baseSec = null; st.inc = null; st.bottomByClock = null; }
     }
+
+    // Orientation: a running clock beats class names (iPhone live games draw on a canvas and mark nothing).
+    const cur = { fen: pos.fen, top: snap.clockTop, bottom: snap.clockBottom };
+    const byClock = bottomColourByClock(st.clockPrev, cur);
+    if (byClock) st.bottomByClock = byClock;
+    st.clockPrev = cur;
+    const strong = snap.flippedBy === 'pieces' || snap.flippedBy === 'coords';
+    const bottom = !strong && st.bottomByClock ? st.bottomByClock : snap.bottomColor;
+    const bottomBy = !strong && st.bottomByClock ? 'ход часов' : snap.flippedBy;
+    st.flipped = bottom === 'b';
+    trace(`${seen} · позиция из ${pos.source}, ход ${turnOf(pos.fen)}, я ${bottom} (${bottomBy}) · ${st.lastRun || 'анализ ещё не запускался'}` +
+      (strong ? '' : ` · часы: ${clockClasses(snap.rect) || 'нет'}`));
     st.plies = pos.plies;
     if ((pos.plies == null || pos.plies <= 2) && snap.clockTop != null && snap.clockBottom != null) {
       st.baseSec = Math.max(st.baseSec || 0, snap.clockTop, snap.clockBottom);
     }
 
-    const userColor = snap.bottomColor;
+    const userColor = bottom;
     const turn = turnOf(pos.fen);
     if (turn === userColor) st.ownClockBefore = snap.clockBottom;
     else if (st.prevTurn === userColor && st.inc == null) {
@@ -177,7 +190,7 @@ function start() {
       st.key = key;
       run(pos.fen, userColor, snap.clockBottom, pos.plies);
     }
-    redraw(snap.flipped);
+    redraw(st.flipped);
   }
 
   let pending = 0;

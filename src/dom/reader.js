@@ -67,12 +67,38 @@ function flippedByCoordinates(board) {
  * (measured 2026-12-26 on the mobile layout: black bot on top had it, white guest at the bottom did not).
  * Needed on iPhone live games, where pieces and coordinates are drawn on a canvas.
  */
-function flippedByClocks(rect) {
-  let top = null, bottom = null;
-  for (const el of document.querySelectorAll('.move-time-content')) {
+/** Colour hint from the classes of a clock element and up to 5 ancestors: true black, false white, null unknown. */
+function clockColour(el) {
+  for (let n = el, i = 0; n && i < 6; n = n.parentElement, i++) {
+    const c = classOf(n).toLowerCase();
+    if (/move-time-dark|clock-black|\bblack\b|-black\b|\bdark\b/.test(c)) return true;
+    if (/clock-white|\bwhite\b|-white\b|\blight\b/.test(c)) return false;
+  }
+  return null;
+}
+
+/** Clock elements above and below the board with their classes, for the diagnostics trace. */
+export function clockClasses(rect) {
+  const out = [];
+  for (const el of document.querySelectorAll(D.clockCandidates)) {
+    if (el.children.length > 3 || parseClock(el.textContent) == null) continue;
     const r = el.getBoundingClientRect();
     if (!r.height) continue;
-    const dark = !!el.closest('.move-time-dark, [class*="clock-black"]');
+    const chain = [];
+    for (let n = el, i = 0; n && i < 3; n = n.parentElement, i++) chain.push(classOf(n).split(/\s+/).slice(0, 3).join('.'));
+    out.push(`${r.top + r.height / 2 < rect.top + rect.height / 2 ? 'верх' : 'низ'}:${chain.join('<')}`);
+  }
+  return out.slice(0, 4).join(' | ');
+}
+
+function flippedByClocks(rect) {
+  let top = null, bottom = null;
+  for (const el of document.querySelectorAll(D.clockCandidates)) {
+    if (el.children.length > 3 || parseClock(el.textContent) == null) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.height) continue;
+    const dark = clockColour(el);
+    if (dark == null) continue;
     if (r.top + r.height / 2 < rect.top + rect.height / 2) top = dark; else bottom = dark;
   }
   if (bottom != null && top != null && bottom !== top) return bottom;
