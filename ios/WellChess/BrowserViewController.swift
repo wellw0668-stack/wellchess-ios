@@ -185,11 +185,18 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        log("load-failed", error.localizedDescription)
+        logLoadFailure(error)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        log("load-failed", error.localizedDescription)
+        logLoadFailure(error)
+    }
+
+    /// NSURLErrorCancelled (-999) only means one navigation replaced another; it is not a failure.
+    private func logLoadFailure(_ error: Error) {
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
+        log("load-failed", ns.localizedDescription)
     }
 
     // async variants: the completion-handler forms carry @Sendable in the iOS 18 SDK and a signature
@@ -237,6 +244,11 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
             title: "Страница снова выгружена",
             message: "iOS закрывает страницу chess.com второй раз за минуту (обычно из-за нехватки памяти). Можно перезагрузить её или проверить, повторится ли это без WellChess.",
             preferredStyle: .alert)
+        // Reloading the same heavy page usually dies again; the home page is light and breaks the loop.
+        alert.addAction(UIAlertAction(title: "На главную", style: .default) { [weak self] _ in
+            self?.log("reload", "home after kill alert")
+            self?.webView.load(URLRequest(url: Self.startURL))
+        })
         alert.addAction(UIAlertAction(title: "Перезагрузить", style: .default) { [weak self] _ in
             self?.log("reload", "after kill alert")
             self?.webView.reload()
