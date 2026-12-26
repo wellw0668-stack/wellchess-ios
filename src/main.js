@@ -9,6 +9,7 @@ import { Engine } from './engine/engine.js';
 import { Overlay } from './ui/overlay.js';
 import { Panel } from './ui/panel.js';
 import { loadSettings, saveSettings } from './settings.js';
+import { Diag, nativeCmd } from './diag.js';
 
 function start() {
   if (window.__wellchessStarted) return;
@@ -29,6 +30,8 @@ function start() {
     if (!live) schedule();
     redraw();
   });
+  const diag = new Diag();
+  panel.setDiag(diag);
 
   const transport = createTransport();
   if (transport) {
@@ -73,7 +76,7 @@ function start() {
     panel.setResult(null, st.info); // the old hint belongs to the previous position
     panel.setStatus('busy', turnOf(fen) === userColor ? 'Думаю над твоим ходом…' : 'Предсказываю ход соперника…');
     let r;
-    try { r = await analyze(st.engine, ctx); } catch { panel.setStatus('err', 'Ошибка движка'); return; }
+    try { r = await analyze(st.engine, ctx); } catch (e) { diag.error(`analyze: ${e && e.message || e}`); panel.setStatus('err', 'Ошибка движка'); return; }
     if (!r || fen !== st.fen) return; // superseded
     st.result = { ...r, fen };
     panel.setResult(r, { eff: r.eff, think: r.think });
@@ -81,10 +84,26 @@ function start() {
     redraw();
   }
 
+  let lastError = '';
   function tick() {
+    try { tickInner(); } catch (e) {
+      const msg = `tick: ${e && e.message || e}`;
+      if (msg !== lastError) { lastError = msg; diag.error(msg); }
+    }
+  }
+
+  let onBoard = null;
+  function setOnBoard(v) {
+    if (v === onBoard) return;
+    onBoard = v;
+    nativeCmd('board', { on: v });
+  }
+
+  function tickInner() {
     overlay.attach();
     panel.attach();
     const snap = readSnapshot();
+    setOnBoard(!!snap);
     if (!snap) { overlay.hide(); panel.setStatus('', 'Открой партию на chess.com'); st.key = ''; return; }
     overlay.setRect(snap.rect);
     st.flipped = snap.flipped;

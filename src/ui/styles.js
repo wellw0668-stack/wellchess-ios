@@ -126,6 +126,12 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px;
 .kv { display: flex; justify-content: space-between; font-size: 12px; color: ${W(0.6)}; margin-top: 10px; }
 .kv b { font-family: ui-monospace, "SF Mono", Menlo, monospace; color: #fff; }
 .note { font-size: 11px; color: ${W(0.4)}; margin-top: 8px; line-height: 1.4; }
+.diag-list { font-size: 11px; line-height: 1.35; color: ${W(0.65)}; max-height: 180px; overflow-y: auto; }
+.dl { padding: 3px 0; border-bottom: 1px solid ${W(0.05)}; }
+.dl span { font-family: ui-monospace, "SF Mono", Menlo, monospace; color: ${W(0.4)}; margin-right: 6px; }
+.dl em { display: block; font-style: normal; color: ${W(0.35)}; word-break: break-all; }
+.dl.bad { color: ${COLORS.warn}; }
+.diag-btns { display: flex; gap: 6px; margin-top: 10px; }
 
 .foot { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 2px; }
 .stat { border-radius: 12px; padding: 8px; background: ${W(0.025)}; border: 1px solid ${W(0.05)}; text-align: center; }

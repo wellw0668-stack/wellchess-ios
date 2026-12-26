@@ -44,7 +44,7 @@ export class Engine {
     this.t.send('stop');
     this.t.send('uci');
     await this._wait((l) => l === 'uciok', 30000);
-    this.t.send('setoption name Hash value 32');
+    this.t.send('setoption name Hash value 16');
     await this.ready();
   }
 

@@ -2,6 +2,7 @@ import { PANEL_CSS } from './styles.js';
 import { UI_ELO_MIN, UI_ELO_MAX, LOW_MODEL_CALIBRATION, ENGINE_ELO_MIN } from '../config/strength.js';
 import { formatEval } from '../core/uci.js';
 import iconUrl from '../assets/icon-160.png';
+import { nativeCmd } from '../diag.js';
 
 const POOLS = [['auto', 'Авто'], ['bullet', 'Пуля'], ['blitz', 'Блиц'], ['rapid', 'Рапид']];
 const POOL_NAME = { bullet: 'пуля', blitz: 'блиц', rapid: 'рапид' };
@@ -77,6 +78,14 @@ export class Panel {
       </div>
     </div>
 
+    <div class="sec adv diag">
+      <div class="adv-h diag-h"><div class="title">Диагностика</div><span>›</span></div>
+      <div class="adv-b">
+        <div class="diag-list"></div>
+        <div class="diag-btns"><button class="chip d-reload">Обновить страницу</button><button class="chip d-clear">Очистить журнал</button></div>
+      </div>
+    </div>
+
     <div class="foot">
       <div class="stat"><b class="f-depth">—</b><span>глубина</span></div>
       <div class="stat"><b class="f-nps">—</b><span>kN/s</span></div>
@@ -121,10 +130,13 @@ export class Panel {
         else this._set(k, !this.s[k]);
       });
     }
-    for (const c of this.root.querySelectorAll('.chip')) c.addEventListener('click', () => this._set('pool', c.dataset.pool));
+    for (const c of this.root.querySelectorAll('.chip[data-pool]')) c.addEventListener('click', () => this._set('pool', c.dataset.pool));
     this.$('.elo-range').addEventListener('input', (e) => { this.s.elo[this.pool] = +e.target.value; this._changed('elo', true); });
     this.$('.elo-range').addEventListener('change', () => this._changed('elo'));
-    this.$('.adv-h').addEventListener('click', () => this._set('advancedOpen', !this.s.advancedOpen));
+    this.$('.adv:not(.diag) .adv-h').addEventListener('click', () => this._set('advancedOpen', !this.s.advancedOpen));
+    this.$('.diag-h').addEventListener('click', () => { this.$('.diag').classList.toggle('open'); this._renderDiag(); this._placePanel(); });
+    this.$('.d-reload').addEventListener('click', () => { if (!nativeCmd('reload')) location.reload(); });
+    this.$('.d-clear').addEventListener('click', () => this.diag && this.diag.clear());
     this.$('.r-thr').addEventListener('input', (e) => { this.s.pressure.thresholdSec = +e.target.value; this._changed('pressure', true); });
     this.$('.r-drop').addEventListener('input', (e) => { this.s.pressure.maxEloDrop = +e.target.value; this._changed('pressure', true); });
     this.$('.r-off').addEventListener('input', (e) => { this.s.scaleOffset[this.pool] = +e.target.value; this._changed('offset', true); });
@@ -206,7 +218,7 @@ export class Panel {
       const on = k === 'pressure.enabled' ? s.pressure.enabled : !!s[k];
       tg.querySelector('.sw').classList.toggle('on', on);
     }
-    for (const c of this.root.querySelectorAll('.chip')) {
+    for (const c of this.root.querySelectorAll('.chip[data-pool]')) {
       const k = c.dataset.pool;
       c.classList.toggle('on', s.pool === k);
       c.innerHTML = POOLS.find((p) => p[0] === k)[1] + (k === 'auto' && s.pool === 'auto' ? `<span class="auto">${POOL_NAME[this.pool]}</span>` : '');
@@ -233,6 +245,20 @@ export class Panel {
       `Выше ${ENGINE_ELO_MIN} силу задаёт сам Stockfish (UCI_Elo, шкала CCRL). Ниже — своя модель: ` +
       (cal.measured ? `откалибрована матчами (${cal.source}).` : 'ещё не откалибрована.') +
       ' Поправка шкалы переводит рейтинг chess.com в шкалу движка; подбери её по «Рейтингу партии» в обзоре chess.com.';
+  }
+
+  setDiag(diag) {
+    this.diag = diag;
+    diag.onChange(() => this._renderDiag());
+    this._renderDiag();
+  }
+
+  _renderDiag() {
+    if (!this.diag || !this.$('.diag').classList.contains('open')) return;
+    const lines = this.diag.lines();
+    this.$('.diag-list').innerHTML = lines.length
+      ? lines.map((l) => `<div class="dl${l.bad ? ' bad' : ''}"><span>${l.time}</span>${esc(l.text)}${l.detail ? `<em>${esc(l.detail)}</em>` : ''}</div>`).join('')
+      : '<div class="dl">Событий нет</div>';
   }
 
   setStatus(kind, text) {

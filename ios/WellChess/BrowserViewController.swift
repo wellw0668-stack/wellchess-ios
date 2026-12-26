@@ -12,7 +12,36 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
     private var engine: EngineHost!
     private var engineLoadedOnce = false
 
+    /// Native event log, kept across reloads and launches so a page restart can be explained afterwards.
+    private static let logKey = "wc.events"
+    private static let logLimit = 40
+    private var events: [[String: Any]] = (UserDefaults.standard.array(forKey: BrowserViewController.logKey) as? [[String: Any]]) ?? []
+
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+    private func log(_ kind: String, _ detail: String = "") {
+        events.append(["t": Date().timeIntervalSince1970 * 1000, "kind": kind, "detail": String(detail.prefix(200))])
+        if events.count > Self.logLimit { events.removeFirst(events.count - Self.logLimit) }
+        UserDefaults.standard.set(events, forKey: Self.logKey)
+        NSLog("[WellChess] %@ %@", kind, detail)
+        pushLog()
+    }
+
+    private func pushLog() {
+        guard webView != nil else { return }
+        webView.callAsyncJavaScript("if (window.__wellchessNativeLog) window.__wellchessNativeLog(events)",
+                                    arguments: ["events": events], in: nil, in: world, completionHandler: nil)
+    }
+
+    private func recentKills(within seconds: Double) -> Int {
+        let since = (Date().timeIntervalSince1970 - seconds) * 1000
+        return events.filter { ($0["kind"] as? String) == "killed" && (($0["t"] as? Double) ?? 0) >= since }.count
+    }
+
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        log("memory")
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -35,6 +64,7 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
         config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd,
                                                                 forMainFrameOnly: true, in: world))
         config.userContentController.add(WeakScriptMessageHandler(self), contentWorld: world, name: "wcEngine")
+        config.userContentController.add(WeakScriptMessageHandler(self), contentWorld: world, name: "wcNative")
 
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
@@ -44,10 +74,8 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
         webView.backgroundColor = view.backgroundColor
         webView.scrollView.backgroundColor = view.backgroundColor
         if #available(iOS 16.4, *) { webView.isInspectable = true }
-        let refresh = UIRefreshControl()
-        refresh.tintColor = .white
-        refresh.addTarget(self, action: #selector(reloadPage), for: .valueChanged)
-        webView.scrollView.refreshControl = refresh
+        // No pull-to-refresh: on a board page a downward piece drag near the top could reload the game.
+        // The panel has an explicit reload button instead.
 
         webView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(webView)
@@ -66,25 +94,47 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
                 if self.engineLoadedOnce { self.callPage("if (window.__wellchessEngineReset) window.__wellchessEngineReset()") }
                 self.engineLoadedOnce = true
             } else if kind == "error" {
-                NSLog("[WellChess] engine error: %@", detail)
+                self.log("engine-error", detail)
+            } else if kind == "restarted" {
+                self.log("engine-killed")
             }
         }
 
+        log("launch", Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
         webView.load(URLRequest(url: Self.startURL))
-    }
-
-    @objc private func reloadPage() {
-        webView.reload()
-        webView.scrollView.refreshControl?.endRefreshing()
     }
 
     // MARK: Bridge
 
-    /// Page script -> engine. Only plain UCI command strings pass.
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "wcEngine", let command = message.body as? String,
-              command.count <= 4096, !command.contains("\n"), !command.contains("\r") else { return }
-        engine.send(command)
+        switch message.name {
+        case "wcEngine":
+            // Page script -> engine. Only plain UCI command strings pass.
+            guard let command = message.body as? String,
+                  command.count <= 4096, !command.contains("\n"), !command.contains("\r") else { return }
+            engine.send(command)
+        case "wcNative":
+            guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
+            switch cmd {
+            case "reload":
+                log("reload", "panel button")
+                webView.reload()
+            case "board":
+                // The edge-swipe back gesture fires when a piece on the a- or h-file is dragged from the screen edge.
+                let onBoard = body["on"] as? Bool ?? false
+                webView.allowsBackForwardNavigationGestures = !onBoard
+            case "clearLog":
+                events.removeAll()
+                UserDefaults.standard.removeObject(forKey: Self.logKey)
+                pushLog()
+            case "hello":
+                pushLog()
+            default:
+                break
+            }
+        default:
+            break
+        }
     }
 
     private func deliverToPage(_ lines: [String]) {
@@ -101,12 +151,26 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         // A full page load replaces the script instance; stop any search the old page started.
         engine.send("stop")
+        log("load", webView.url.map { ($0.host ?? "") + $0.path } ?? "")
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        log("load-failed", error.localizedDescription)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        log("load-failed", error.localizedDescription)
     }
 
     // async variants: the completion-handler forms carry @Sendable in the iOS 18 SDK and a signature
     // without it may silently fail to match the optional requirement.
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let url = navigationAction.request.url else { return .cancel }
+        if navigationAction.targetFrame?.isMainFrame ?? false {
+            // Tells a reload the site asked for apart from one caused by iOS killing the page.
+            if navigationAction.navigationType == .reload { log("site-reload", url.path) }
+            else if navigationAction.navigationType == .backForward { log("back-forward", url.path) }
+        }
         if let scheme = url.scheme?.lowercased(), !["https", "http", "about", "blob", "data"].contains(scheme) {
             _ = await UIApplication.shared.open(url)
             return .cancel
@@ -123,14 +187,37 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
     /// target=_blank / window.open: load in the same web view.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil, navigationAction.request.url != nil {
+        if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
+            log("popup", (url.host ?? "") + url.path)
             webView.load(navigationAction.request)
         }
         return nil
     }
 
+    /// iOS killed the page's content process (usually memory pressure). Reload once; if it keeps dying,
+    /// stop the loop and let the user choose, including a reload without the WellChess script to tell
+    /// whether the script is involved.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        webView.reload()
+        log("killed", webView.url?.path ?? "")
+        if recentKills(within: 60) < 2 {
+            webView.reload()
+            return
+        }
+        let alert = UIAlertController(
+            title: "Страница снова выгружена",
+            message: "iOS закрывает страницу chess.com второй раз за минуту (обычно из-за нехватки памяти). Можно перезагрузить её или проверить, повторится ли это без WellChess.",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Перезагрузить", style: .default) { [weak self] _ in
+            self?.log("reload", "after kill alert")
+            self?.webView.reload()
+        })
+        alert.addAction(UIAlertAction(title: "Без WellChess (до перезапуска)", style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.log("safe-mode")
+            self.webView.configuration.userContentController.removeAllUserScripts()
+            self.webView.reload()
+        })
+        present(alert, animated: true)
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
