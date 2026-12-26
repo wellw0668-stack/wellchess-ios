@@ -62,7 +62,26 @@ function flippedByCoordinates(board) {
   return null;
 }
 
-/** true when black is at the bottom. Piece geometry first, then rank labels, then the class name. */
+/**
+ * Orientation from the clocks: chess.com marks black's clock container with `move-time-dark`
+ * (measured 2026-12-26 on the mobile layout: black bot on top had it, white guest at the bottom did not).
+ * Needed on iPhone live games, where pieces and coordinates are drawn on a canvas.
+ */
+function flippedByClocks(rect) {
+  let top = null, bottom = null;
+  for (const el of document.querySelectorAll('.move-time-content')) {
+    const r = el.getBoundingClientRect();
+    if (!r.height) continue;
+    const dark = !!el.closest('.move-time-dark, [class*="clock-black"]');
+    if (r.top + r.height / 2 < rect.top + rect.height / 2) top = dark; else bottom = dark;
+  }
+  if (bottom != null && top != null && bottom !== top) return bottom;
+  if (bottom != null && top == null) return bottom;
+  if (top != null && bottom == null) return !top;
+  return null;
+}
+
+/** true when black is at the bottom. Piece geometry, then rank labels, then clock colours, then the class name. */
 function isFlipped(board, pieces, rect) {
   const sq = rect.height / 8;
   let votes = 0;
@@ -77,6 +96,8 @@ function isFlipped(board, pieces, rect) {
   if (votes !== 0) return { flipped: votes > 0, by: 'pieces' };
   const byCoords = flippedByCoordinates(board);
   if (byCoords != null) return { flipped: byCoords, by: 'coords' };
+  const byClocks = flippedByClocks(rect);
+  if (byClocks != null) return { flipped: byClocks, by: 'clocks' };
   return { flipped: board.classList.contains(D.flippedClass), by: 'class' };
 }
 
