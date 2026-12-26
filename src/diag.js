@@ -42,10 +42,14 @@ export class Diag {
       if (state && typeof state === 'object') this.nativeState = state;
       this._emit();
     };
-    window.addEventListener('error', (e) => this.error(e.message || String(e.error)));
-    window.addEventListener('unhandledrejection', (e) => this.error(`promise: ${e.reason && e.reason.message || e.reason}`));
+    // No global error listeners: the window is shared with chess.com's scripts, whose own errors would
+    // flood the log. This script reports its errors explicitly through error().
+    this.live = '';
     nativeCmd('hello'); // asks the app for the stored log
   }
+
+  /** Live state changed (rendered only while the Diagnostics section is open). */
+  touch() { this._emit(); }
 
   error(msg) {
     this.errors.push({ t: Date.now(), kind: 'js-error', detail: String(msg).slice(0, 200) });

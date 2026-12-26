@@ -82,6 +82,9 @@ export class Panel {
       <div class="adv-h diag-h"><div class="title">Диагностика</div><span>›</span></div>
       <div class="adv-b">
         <div class="tg t-adblock"><div><div class="title">Блокировать рекламу</div><div class="sub">Экономит память: без этого iOS может выгружать страницу с ботами</div></div><div class="sw"></div></div>
+        <div class="title" style="margin-top:10px">Сейчас</div>
+        <div class="diag-live"></div>
+        <div class="title" style="margin-top:10px">Журнал</div>
         <div class="diag-list"></div>
         <div class="diag-btns"><button class="chip d-reload">Обновить страницу</button><button class="chip d-clear">Очистить журнал</button></div>
       </div>
@@ -266,6 +269,7 @@ export class Panel {
     if (st) ab.querySelector('.sw').classList.toggle('on', !!st.adblock);
     if (!this.$('.diag').classList.contains('open')) return;
     const lines = this.diag.lines();
+    this.$('.diag-live').textContent = this.diag.live || '—';
     this.$('.diag-list').innerHTML = lines.length
       ? lines.map((l) => `<div class="dl${l.bad ? ' bad' : ''}"><span>${l.time}</span>${esc(l.text)}${l.detail ? `<em>${esc(l.detail)}</em>` : ''}</div>`).join('')
       : '<div class="dl">Событий нет</div>';

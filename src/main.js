@@ -84,8 +84,11 @@ function start() {
     panel.setResult(null, st.info); // the old hint belongs to the previous position
     panel.setStatus('busy', turnOf(fen) === userColor ? 'Думаю над твоим ходом…' : 'Предсказываю ход соперника…');
     let r;
-    try { r = await analyze(st.engine, ctx); } catch (e) { diag.error(`analyze: ${e && e.message || e}`); panel.setStatus('err', 'Ошибка движка'); return; }
-    if (!r || fen !== st.fen) return; // superseded
+    st.lastRun = 'анализ идёт';
+    try { r = await analyze(st.engine, ctx); } catch (e) { st.lastRun = `анализ упал: ${e && e.message || e}`; diag.error(`analyze: ${e && e.message || e}`); panel.setStatus('err', 'Ошибка движка'); return; }
+    if (!r) { st.lastRun = 'анализ вернул пусто (позиция сменилась или ход движка не прошёл проверку)'; return; }
+    if (fen !== st.fen) { st.lastRun = 'результат устарел'; return; }
+    st.lastRun = r.terminal ? 'нет ходов' : `готово: ${r.san.move || '?'} (${r.plan && r.plan.mode}, глубина ${r.depth})`;
     st.result = { ...r, fen };
     panel.setResult(r, { eff: r.eff, think: r.think });
     panel.setStatus('ok', r.terminal ? 'Нет ходов' : `${r.kind === 'own' ? 'Твой ход' : 'Ход соперника'} · глубина ${r.depth}`);
@@ -100,6 +103,15 @@ function start() {
     }
   }
 
+  // Live trace of the last tick for the Diagnostics section: where the pipeline stopped and why.
+  function trace(text) { if (diag.live !== text) { diag.live = text; diag.touch(); } }
+  function placementProblem(pieces) {
+    const seen = new Set(), dup = [];
+    for (const p of pieces) { const k = `${p.file}${p.rank}`; if (seen.has(k)) dup.push(k); seen.add(k); }
+    const wk = pieces.filter((p) => p.type === 'wk').length, bk = pieces.filter((p) => p.type === 'bk').length;
+    return `дубли ${dup.join(',') || 'нет'}, короли б${wk}/ч${bk}`;
+  }
+
   let onBoard = null;
   function setOnBoard(v) {
     if (v === onBoard) return;
@@ -112,20 +124,32 @@ function start() {
     panel.attach();
     const snap = readSnapshot();
     setOnBoard(!!snap);
-    if (!snap) { overlay.hide(); panel.setStatus('', 'Открой партию на chess.com'); st.key = ''; return; }
+    if (!snap) {
+      trace(`доска не найдена (элементов ${document.querySelectorAll('wc-chess-board').length})`);
+      overlay.hide(); panel.setStatus('', 'Открой партию на chess.com'); st.key = ''; return;
+    }
+    const r0 = snap.rect;
+    const seen = `доска ${Math.round(r0.width)}px @${Math.round(r0.left)},${Math.round(r0.top)} (из ${snap.boardCount}), фигур ${snap.pieces.length}/${snap.rawPieceCount}, ` +
+      `низ ${snap.bottomColor}, ходов ${snap.hasMoveList ? snap.sans.length : 'нет списка'}${snap.sans.length ? ` [${snap.sans.slice(-4).join(' ')}]` : ''}, ` +
+      `подсветка ${snap.highlights.length}, часы ${snap.clockTop ?? '?'}/${snap.clockBottom ?? '?'}`;
     overlay.setRect(snap.rect);
     st.flipped = snap.flipped;
     panel.setPool(currentPool(), settings.pool === 'auto');
 
-    if (!transport) { panel.setStatus('err', 'Движок доступен только в приложении WellChess'); return; }
-    if (!settings.enabled) { panel.setStatus('', 'Выключено · удерживай кнопку, чтобы включить'); redraw(); return; }
-    if (!st.ready) { panel.setStatus('busy', 'Запуск Stockfish…'); return; }
+    if (!transport) { trace(`${seen} · нет моста к движку`); panel.setStatus('err', 'Движок доступен только в приложении WellChess'); return; }
+    if (!settings.enabled) { trace(`${seen} · выключено`); panel.setStatus('', 'Выключено · удерживай кнопку, чтобы включить'); redraw(); return; }
+    if (!st.ready) { trace(`${seen} · ждёт движок`); panel.setStatus('busy', 'Запуск Stockfish…'); return; }
 
     st.paused = snap.browsing;
-    if (snap.browsing) { panel.setStatus('', 'Просмотр истории · подсказки на паузе'); redraw(); return; }
+    if (snap.browsing) { trace(`${seen} · просмотр истории`); panel.setStatus('', 'Просмотр истории · подсказки на паузе'); redraw(); return; }
 
     const pos = resolvePosition(snap);
-    if (pos.error) return; // mid-animation frame; next tick reads again
+    if (pos.error) {
+      // Usually a mid-animation frame that the next tick reads correctly; the trace shows it if it persists.
+      trace(`${seen} · позиция: ${pos.error} (${placementProblem(snap.pieces)})`);
+      return;
+    }
+    trace(`${seen} · позиция из ${pos.source}, ход ${turnOf(pos.fen)} · ${st.lastRun || 'анализ ещё не запускался'}`);
 
     // New game: move list restarted.
     if (pos.plies != null && (pos.plies === 0 || (st.plies != null && pos.plies < st.plies))) {

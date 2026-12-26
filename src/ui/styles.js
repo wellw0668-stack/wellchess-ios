@@ -131,6 +131,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px;
 .dl span { font-family: ui-monospace, "SF Mono", Menlo, monospace; color: ${W(0.4)}; margin-right: 6px; }
 .dl em { display: block; font-style: normal; color: ${W(0.35)}; word-break: break-all; }
 .dl.bad { color: ${COLORS.warn}; }
+.diag-live { font: 11px/1.4 ui-monospace, "SF Mono", Menlo, monospace; color: ${W(0.8)}; margin-top: 4px; word-break: break-word; user-select: text; -webkit-user-select: text; }
 .diag-btns { display: flex; gap: 6px; margin-top: 10px; }
 
 .foot { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 2px; }

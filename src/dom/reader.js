@@ -109,6 +109,8 @@ export function readSnapshot() {
   }
   return {
     board, rect, flipped,
+    rawPieceCount: board.querySelectorAll(D.piece).length,
+    boardCount: document.querySelectorAll(D.board).length,
     bottomColor: flipped ? 'b' : 'w',
     pieces: pieces.map(({ type, file, rank }) => ({ type, file, rank })),
     highlights: readHighlights(board),
