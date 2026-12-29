@@ -41,6 +41,8 @@ namespace WellChess
         private readonly string part;
         private string shapeKey = "";
         private bool ready;
+        private bool loaded;
+        private readonly System.Collections.Generic.List<string> pending = new System.Collections.Generic.List<string>();
 
         /// <summary>A message for the page: {to: 'wcPage' | 'wcNative', body}.</summary>
         public event Action<string, string> Message; // (to, body as JSON)
@@ -138,6 +140,7 @@ namespace WellChess
             core.SetVirtualHostNameToFolderMapping(Host, Folder, CoreWebView2HostResourceAccessKind.DenyCors);
             core.WebMessageReceived += OnWebMessage;
             core.NewWindowRequested += (s, e) => { e.Handled = true; };
+            core.NavigationCompleted += (s, e) => { loaded = true; Flush(); };
             core.Navigate("https://" + Host + "/surface.html?part=" + part);
             ready = true;
         }
@@ -145,9 +148,25 @@ namespace WellChess
         public string Folder { get; set; }
 
         /// <summary>Hands the surface a message the page sent it.</summary>
-        public async void Deliver(string json)
+        /// <summary>A message for the surface. The page is usually there first, so anything that arrives
+        /// before the surface document has loaded waits here instead of being lost.</summary>
+        public void Deliver(string json)
         {
             if (!ready || IsDisposed || view.CoreWebView2 == null) return;
+            if (!loaded) { pending.Add(json); return; }
+            Send(json);
+        }
+
+        private void Flush()
+        {
+            if (pending.Count == 0) return;
+            string[] waiting = pending.ToArray();
+            pending.Clear();
+            foreach (string json in waiting) Send(json);
+        }
+
+        private async void Send(string json)
+        {
             try { await view.CoreWebView2.ExecuteScriptAsync("if (window.__wellchessSurface) window.__wellchessSurface(" + json + ")"); }
             catch (InvalidOperationException) { /* the view is closing or its process has just ended */ }
         }
@@ -155,7 +174,7 @@ namespace WellChess
         /// <summary>Runs a line of JavaScript in the surface document.</summary>
         public Task Run(string script)
         {
-            if (!ready || IsDisposed || view.CoreWebView2 == null) return Task.FromResult<string>(null);
+            if (!ready || !loaded || IsDisposed || view.CoreWebView2 == null) return Task.FromResult<string>(null);
             return view.CoreWebView2.ExecuteScriptAsync(script);
         }
 
