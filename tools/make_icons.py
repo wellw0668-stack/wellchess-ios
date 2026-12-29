@@ -1,4 +1,8 @@
-"""Builds the app icons (iOS and Windows) and the in-page button icon from art/cover-source.webp.
+"""Builds the app icons (iOS and Windows) and the in-page button icon.
+
+The iOS icon and the in-page button come from art/cover-source.webp. The Windows icon comes from
+art/win-icon-source.png when that file is present, so the program on the desktop and in the task bar
+wears the site's own mark; without it the cover is used for Windows too.
 
 iOS app icons must be 1024x1024, opaque (no alpha). The in-page icon is a 160 px circle.
 Run: python tools/make_icons.py
@@ -10,6 +14,7 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "art" / "cover-source.webp"
+WINDOWS_SRC = ROOT / "art" / "win-icon-source.png"
 APPICON_DIR = ROOT / "ios" / "WellChess" / "Assets.xcassets" / "AppIcon.appiconset"
 WINDOWS_ICON = ROOT / "windows" / "app.ico"
 WEB_ICON = ROOT / "src" / "assets" / "icon-160.png"
@@ -30,7 +35,11 @@ def main() -> None:
     }, indent=2))
     (APPICON_DIR.parent / "Contents.json").write_text(json.dumps({"info": {"author": "xcode", "version": 1}}, indent=2))
 
-    im.save(WINDOWS_ICON, sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
+    sizes = [(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256)]
+    if WINDOWS_SRC.exists():
+        Image.open(WINDOWS_SRC).convert("RGBA").save(WINDOWS_ICON, sizes=sizes)
+    else:
+        im.save(WINDOWS_ICON, sizes=sizes)
 
     small = im.resize((160, 160), Image.LANCZOS).convert("RGBA")
     mask = Image.new("L", (160, 160), 0)
