@@ -8,6 +8,8 @@ import { restoreGame, readStored, storeGame } from './core/session.js';
 import { createTransport } from './engine/bridge.js';
 import { Engine } from './engine/engine.js';
 import { Overlay } from './ui/overlay.js';
+import { RemoteOverlay, RemotePanel } from './remote.js';
+import { sendTo } from './link.js';
 import { setArrowTheme } from './ui/arrows.js';
 import { paceOf } from './core/pace.js';
 import { Panel } from './ui/panel.js';
@@ -35,7 +37,10 @@ function start() {
 
   const settings = loadSettings();
   setArrowTheme(settings.arrowColor, settings.arrowSize);
-  const overlay = new Overlay();
+  // The app sets this when the panel and the arrows belong in the surface window, the one screen
+  // recordings do not see. The page then draws nothing itself and sends what to draw instead.
+  const ghost = !!window.__wellchessGhost;
+  const overlay = ghost ? new RemoteOverlay() : new Overlay();
   const st = {
     engine: null, ready: false, key: '', fen: null, plies: null, history: null, result: null, info: null,
     baseSec: null, inc: null, prevTurn: null, ownClockBefore: null, bottomByClock: null,
@@ -55,7 +60,7 @@ function start() {
     view: null, viewKey: '',  // earlier position on the board: its review
   };
 
-  const panel = new Panel(settings, (s, reason, live) => {
+  const panel = new (ghost ? RemotePanel : Panel)(settings, (s, reason, live) => {
     if (reason === 'clear-games') { st.games = []; st.gameId = null; saveGames([]); panel.setGames([]); return; }
     saveSettings(s);
     setArrowTheme(s.arrowColor, s.arrowSize);
@@ -313,7 +318,12 @@ function start() {
   }
 
   // Live trace of the last tick for the Diagnostics section: where the pipeline stopped and why.
-  function trace(text) { if (diag.live !== text) { diag.live = text; diag.touch(); } }
+  function trace(text) {
+    if (diag.live === text) return;
+    diag.live = text;
+    diag.touch();
+    if (panel.setLive) panel.setLive(text); // the surface window has its own Diag and cannot see this one
+  }
 
   function resetGame() {
     Object.assign(st, { baseSec: null, inc: null, bottomByClock: null, side: null, pool: null, clockPrev: null, prevTurn: null, ownClockBefore: null, lastEval: null, threat: null, gameId: null, reveal: null, clocks: [] });
@@ -455,6 +465,17 @@ function start() {
   function schedule() {
     if (pending) return;
     pending = setTimeout(() => { pending = 0; ticked = performance.now(); tick(); }, Math.max(FRAME_MS, TICK_MS - (performance.now() - ticked)));
+  }
+  // The surface window is click-through where nothing of ours is drawn, so the page keeps the focus
+  // and the keys with it. The panel itself lives in the other window, which is told which key it was.
+  if (ghost) {
+    window.addEventListener('keydown', (e) => {
+      if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || e.repeat) return;
+      if (!['KeyH', 'KeyW', 'KeyS', 'KeyG'].includes(e.code)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      sendTo('wcSurface', { m: 'key', code: e.code });
+    }, true);
   }
   new MutationObserver(schedule).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
   setInterval(tick, 400);

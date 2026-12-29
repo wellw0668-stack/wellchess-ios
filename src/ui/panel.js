@@ -331,11 +331,16 @@ export class Panel {
       if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || e.repeat || !KEYS.some(([code]) => code === e.code)) return;
       e.preventDefault();
       e.stopPropagation();
-      if (e.code === 'KeyH') this._set('enabled', !this.s.enabled);
-      else if (e.code === 'KeyW') this._set('panelOpen', !this.s.panelOpen);
-      else if (e.code === 'KeyG') this._toggleGhost();
-      else if (this._canReveal()) this.on.reveal();
+      this.hotkey(e.code);
     }, true);
+  }
+
+  /** The same keys from elsewhere: in the surface window the page has the focus, not the panel. */
+  hotkey(code) {
+    if (code === 'KeyH') this._set('enabled', !this.s.enabled);
+    else if (code === 'KeyW') this._set('panelOpen', !this.s.panelOpen);
+    else if (code === 'KeyG') this._toggleGhost();
+    else if (this._canReveal()) this.on.reveal();
   }
 
   /** Capture hiding lives in the app around the page, not in the settings: the page cannot read it back. */

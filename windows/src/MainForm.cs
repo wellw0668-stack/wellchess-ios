@@ -24,12 +24,9 @@ namespace WellChess
 
         [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
         [DllImport("kernel32.dll")] private static extern uint SetThreadExecutionState(uint state);
-        [DllImport("user32.dll", SetLastError = true)] private static extern bool SetWindowDisplayAffinity(IntPtr window, uint affinity);
         private const int DarkTitleBar = 20;             // DWMWA_USE_IMMERSIVE_DARK_MODE
         private const uint StateContinuous = 0x80000000; // ES_CONTINUOUS
         private const uint DisplayRequired = 0x00000002; // ES_DISPLAY_REQUIRED
-        private const uint AffinityNone = 0x00000000;    // WDA_NONE
-        private const uint AffinityExclude = 0x00000011; // WDA_EXCLUDEFROMCAPTURE, Windows 10 version 2004 and later
 
         private readonly string web, dataFolder, testUrl;
         private readonly AppState state;
@@ -39,6 +36,7 @@ namespace WellChess
         private string scriptId;
         private bool engineLoadedOnce, fullScreen, asking;
         private bool ghostAvailable = true;
+        private SurfaceWindow arrowsWindow, panelWindow;
         private FormWindowState beforeFullScreen;
 
         public MainForm(string web, string dataFolder, string testUrl)
@@ -62,6 +60,40 @@ namespace WellChess
             Controls.Add(engine.View); // added later, so below the page
             engine.Lines += lines => CallPage("__wellchessEngineLines", (object)lines); // one argument: string[] would become the whole params array
             engine.Status += OnEngineStatus;
+
+            // The surface window is a separate top-level window: it has to be moved, resized and hidden by hand.
+            LocationChanged += (s, e) => FollowWithSurface();
+            SizeChanged += (s, e) => FollowWithSurface();
+            Resize += (s, e) => UpdateSurface();
+            Activated += (s, e) => UpdateSurface();
+            Deactivate += (s, e) => UpdateSurface();
+        }
+
+        private IEnumerable<SurfaceWindow> Surfaces
+        {
+            get
+            {
+                if (arrowsWindow != null && !arrowsWindow.IsDisposed) yield return arrowsWindow;
+                if (panelWindow != null && !panelWindow.IsDisposed) yield return panelWindow;
+            }
+        }
+
+        private void FollowWithSurface() { foreach (SurfaceWindow w in Surfaces) w.Follow(); }
+
+        /// <summary>Hidden while another program is in front or the window is minimized, so it does not float over them.</summary>
+        private void UpdateSurface()
+        {
+            if (arrowsWindow == null || !IsHandleCreated) return;
+            BeginInvoke((Action)(() =>
+            {
+                bool ours = Form.ActiveForm != null; // null while another application has the focus
+                bool show = ours && WindowState != FormWindowState.Minimized;
+                foreach (SurfaceWindow w in Surfaces)
+                {
+                    w.Visible = show;
+                    if (show) w.Follow();
+                }
+            }));
         }
 
         private void PlaceWindow()
@@ -85,23 +117,71 @@ namespace WellChess
             base.OnHandleCreated(e);
             int on = 1;
             DwmSetWindowAttribute(Handle, DarkTitleBar, ref on, sizeof(int));
-            ApplyGhost();
         }
 
-        /// <summary>WDA_EXCLUDEFROMCAPTURE leaves the window on the monitor and takes it out of everything that
-        /// records through the desktop compositor: OBS display and window capture, Game Bar, Teams sharing,
-        /// Snipping Tool. A camera in front of the screen or a capture card on the cable still sees it.
-        /// The affinity belongs to the window handle, so it is set again every time WinForms builds a new one,
-        /// which full screen does by changing the border style.</summary>
-        private void ApplyGhost()
+        /// <summary>Turns the surface window on or off. On means WellChess draws in a window of its own that
+        /// WDA_EXCLUDEFROMCAPTURE keeps out of OBS, Game Bar, Teams and the Snipping Tool, while chess.com
+        /// stays in this window and is recorded as usual. A camera in front of the screen and a capture card
+        /// on the cable see everything either way. The page is loaded again because it decides at start-up
+        /// whether to draw its own panel or to send it to the surface.</summary>
+        private async void SetGhost(bool on)
         {
-            if (!IsHandleCreated) return;
-            if (SetWindowDisplayAffinity(Handle, state.Ghost ? AffinityExclude : AffinityNone)) return;
-            if (!state.Ghost) return;
+            if (on && arrowsWindow == null)
+            {
+                await OpenSurface();
+                if (arrowsWindow == null) on = false;
+            }
+            else if (!on) CloseSurface();
+            state.Ghost = on;
+            UpdateSurface();
+            await AddScript();
+            Log("ghost", on ? "on" : "off");
+            page.CoreWebView2.Reload();
+        }
+
+        /// <summary>Two windows: the arrows lie over the whole board and let every click through, the panel
+        /// takes clicks on itself. Both are left out of screen captures; neither is a child of this window,
+        /// because WDA_EXCLUDEFROMCAPTURE applies to top-level windows only.</summary>
+        private async Task OpenSurface()
+        {
+            arrowsWindow = new SurfaceWindow(this, "arrows") { Folder = web };
+            panelWindow = new SurfaceWindow(this, "panel") { Folder = web };
+            foreach (SurfaceWindow w in Surfaces)
+            {
+                w.Message += OnSurfaceMessage;
+                w.Show(this);
+            }
+            await arrowsWindow.Start(environment);
+            await panelWindow.Start(environment);
+            if (arrowsWindow.Excluded && panelWindow.Excluded) return;
             ghostAvailable = false;
-            state.Ghost = false;
-            SetWindowDisplayAffinity(Handle, AffinityNone);
-            Log("ghost-failed", "error " + Marshal.GetLastWin32Error());
+            CloseSurface();
+            Log("ghost-failed", "the system refused to leave the window out of captures");
+        }
+
+        private void CloseSurface()
+        {
+            foreach (SurfaceWindow w in Surfaces)
+            {
+                w.Message -= OnSurfaceMessage;
+                w.Close();
+                w.Dispose();
+            }
+            arrowsWindow = null;
+            panelWindow = null;
+        }
+
+        /// <summary>{to: 'wcPage'} goes to chess.com, {to: 'wcNative'} is a command for the program.</summary>
+        private void OnSurfaceMessage(string to, string body)
+        {
+            if (to == "wcPage")
+            {
+                CallPageRaw("if (window.__wellchessPage) window.__wellchessPage(" + body + ")");
+                return;
+            }
+            if (to != "wcNative") return;
+            var command = Json.Serializer.DeserializeObject(body) as IDictionary<string, object>;
+            if (command != null) OnNativeCommand(command);
         }
 
         protected override async void OnShown(EventArgs e)
@@ -141,6 +221,16 @@ namespace WellChess
             core.WebResourceRequested += (s, e) => { if (state.AdBlock) e.Response = environment.CreateWebResourceResponse(null, 403, "Blocked", ""); };
             await AddScript();
 
+            if (state.Ghost)
+            {
+                await OpenSurface();
+                if (arrowsWindow == null)
+                {
+                    state.Ghost = false;
+                    await AddScript();
+                }
+            }
+
             Log("launch", Application.ProductVersion);
             await engine.Start(environment, Path.Combine(web, "engine"));
             core.Navigate(testUrl ?? Sites.Start);
@@ -152,7 +242,13 @@ namespace WellChess
         {
             string allowed = testUrl == null ? "/(^|\\.)chess\\.com$/.test(location.hostname)" : "location.hostname === '127.0.0.1'";
             string script = File.ReadAllText(Path.Combine(web, "wellchess.js"));
-            scriptId = await page.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("if (window === window.top && " + allowed + ") {\n" + script + "\n}");
+            if (scriptId != null)
+            {
+                page.CoreWebView2.RemoveScriptToExecuteOnDocumentCreated(scriptId);
+                scriptId = null;
+            }
+            string flag = "window.__wellchessGhost = " + (state.Ghost ? "true" : "false") + ";\n";
+            scriptId = await page.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("if (window === window.top && " + allowed + ") {\n" + flag + script + "\n}");
         }
 
         // Bridge
@@ -174,6 +270,11 @@ namespace WellChess
                 var command = body as string;
                 if (command != null && command.Length <= MaxCommand && command.IndexOfAny(new[] { '\n', '\r' }) < 0) engine.Send(command);
             }
+            else if (to as string == "wcSurface")
+            {
+                string json = Json.Serializer.Serialize(body);
+                foreach (SurfaceWindow w in Surfaces) w.Deliver(json);
+            }
             else if (to as string == "wcNative" && body is IDictionary<string, object>) OnNativeCommand((IDictionary<string, object>)body);
         }
 
@@ -190,10 +291,9 @@ namespace WellChess
                     Log("adblock", state.AdBlock ? "on" : "off");
                     page.CoreWebView2.Reload();
                     break;
-                case "ghost":
-                    state.Ghost = ghostAvailable && (get("on") as bool? ?? false);
-                    ApplyGhost();
-                    Log("ghost", state.Ghost ? "on" : "off");
+                case "ghost": SetGhost(ghostAvailable && (get("on") as bool? ?? false)); break;
+                case "rects":
+                    if (panelWindow != null) panelWindow.SetShapes(get("rects") as object[]);
                     break;
                 case "clearLog": state.Events.Clear(); state.Save(); PushLog(); break;
                 case "hello": PushLog(); break;
@@ -230,8 +330,27 @@ namespace WellChess
 
         private void PushLog()
         {
-            CallPage("__wellchessNativeLog", state.Events, new Dictionary<string, object> {
-                { "adblock", state.AdBlock }, { "ghost", state.Ghost }, { "ghostAvailable", ghostAvailable } });
+            var appState = new Dictionary<string, object> {
+                { "adblock", state.AdBlock }, { "ghost", state.Ghost }, { "ghostAvailable", ghostAvailable } };
+            CallPage("__wellchessNativeLog", state.Events, appState);
+            if (panelWindow == null) return;
+            string args = Json.Serializer.Serialize(state.Events) + "," + Json.Serializer.Serialize(appState);
+            CallSurface("if (window.__wellchessNativeLog) window.__wellchessNativeLog(" + args + ")");
+        }
+
+        private async void CallSurface(string script)
+        {
+            if (panelWindow == null || panelWindow.IsDisposed) return;
+            try { await panelWindow.Run(script); }
+            catch (InvalidOperationException) { /* the view is closing or its process has just ended */ }
+        }
+
+        /// <summary>Runs a line of JavaScript in the page, built by the caller.</summary>
+        private async void CallPageRaw(string script)
+        {
+            if (page.IsDisposed || page.CoreWebView2 == null) return;
+            try { await page.CoreWebView2.ExecuteScriptAsync(script); }
+            catch (InvalidOperationException) { /* the view is closing or its process has just ended */ }
         }
 
         private async void CallPage(string function, params object[] args)
@@ -328,6 +447,7 @@ namespace WellChess
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            CloseSurface();
             RememberBounds();
             state.Save();
             KeepDisplayOn(false);

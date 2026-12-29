@@ -18,6 +18,9 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
     private let shield = CaptureShield()
     private var ghost = UserDefaults.standard.bool(forKey: BrowserViewController.ghostKey)
     private var captureObserver: NSObjectProtocol?
+    private var surface: SurfaceHost?
+    private var webRoot: URL!
+    private var scriptSource = ""
 
     /// Native event log, kept across reloads and launches so a page restart can be explained afterwards.
     private static let logKey = "wc.events"
@@ -43,6 +46,7 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
         webView.callAsyncJavaScript("if (window.__wellchessNativeLog) window.__wellchessNativeLog(events, state)",
                                     arguments: ["events": events, "state": state],
                                     in: nil, in: world, completionHandler: nil)
+        surface?.pushLog(events: events, state: state)
     }
 
     private func recentKills(within seconds: Double) -> Int {
@@ -72,6 +76,8 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
             return
         }
 
+        self.webRoot = webRoot
+        scriptSource = script
         engine = EngineHost(webRoot: webRoot)
         view.addSubview(engine.webView)
 
@@ -79,10 +85,10 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
         config.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1"
-        config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd,
-                                                                forMainFrameOnly: true, in: world))
+        addUserScripts(to: config.userContentController)
         config.userContentController.add(WeakScriptMessageHandler(self), contentWorld: world, name: "wcEngine")
         config.userContentController.add(WeakScriptMessageHandler(self), contentWorld: world, name: "wcNative")
+        config.userContentController.add(WeakScriptMessageHandler(self), contentWorld: world, name: "wcSurface")
 
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
@@ -96,13 +102,19 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
         // The panel has an explicit reload button instead.
 
         webView.translatesAutoresizingMaskIntoConstraints = false
-        installCanvas()
-        mountWebView()
+        view.addSubview(webView)
+        NSLayoutConstraint.activate([
+            webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
         if ghost && !shield.isAvailable {
             ghost = false
             UserDefaults.standard.set(false, forKey: Self.ghostKey)
             log("ghost-failed", "no canvas view")
         }
+        if ghost { installSurface() }
         captureObserver = shield.onCaptureChange { [weak self] on in
             self?.log("capture", on ? "started" : "stopped")
         }
@@ -132,33 +144,46 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
         }
     }
 
-    /// The excluded view fills the same frame the page would have had, so moving the page into it changes
-    /// nothing on screen.
-    private func installCanvas() {
-        guard let canvas = shield.canvas else { return }
-        view.addSubview(canvas)
+    /// The page is told at start-up where its panel belongs: in the page itself, or in the surface web
+    /// view that the shield keeps out of recordings.
+    private func addUserScripts(to controller: WKUserContentController) {
+        controller.removeAllUserScripts()
+        controller.addUserScript(WKUserScript(source: "window.__wellchessGhost = \(ghost);",
+                                              injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
+        controller.addUserScript(WKUserScript(source: scriptSource, injectionTime: .atDocumentEnd,
+                                              forMainFrameOnly: true, in: world))
+    }
+
+    /// Everything WellChess draws moves above the page and inside the shield. The page below stays in
+    /// the recording, with the board as the site drew it.
+    private func installSurface() {
+        guard surface == nil else { return }
+        let host = SurfaceHost(webRoot: webRoot, canvas: shield.canvas)
+        host.onMessage = { [weak self] name, body in self?.fromSurface(name, body) }
+        surface = host
+        view.addSubview(host.container)
         NSLayoutConstraint.activate([
-            canvas.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            canvas.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            canvas.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            canvas.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            host.container.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            host.container.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            host.container.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            host.container.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
     }
 
-    /// Moves the page between the normal view and the excluded one. WebKit keeps the page, its scroll
-    /// position and the running search across the move; only the parent changes.
-    private func mountWebView() {
-        let parent: UIView = (ghost && shield.canvas != nil) ? shield.canvas! : view
-        guard webView.superview !== parent else { return }
-        webView.removeFromSuperview()
-        parent.addSubview(webView)
-        let top = parent === view ? view.safeAreaLayoutGuide.topAnchor : parent.topAnchor
-        NSLayoutConstraint.activate([
-            webView.topAnchor.constraint(equalTo: top),
-            webView.bottomAnchor.constraint(equalTo: parent.bottomAnchor),
-            webView.leadingAnchor.constraint(equalTo: parent.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: parent.trailingAnchor),
-        ])
+    private func removeSurface() {
+        surface?.container.removeFromSuperview()
+        surface = nil
+    }
+
+    /// {to: wcPage} is for the page; {to: wcNative} is a command for the app, the same set the page sends.
+    private func fromSurface(_ name: String, _ body: Any) {
+        if name == "wcPage" {
+            webView.callAsyncJavaScript("if (window.__wellchessPage) window.__wellchessPage(m)",
+                                        arguments: ["m": body], in: nil, in: world, completionHandler: nil)
+            return
+        }
+        guard let command = body as? [String: Any] else { return }
+        handleNative(command)
     }
 
     private var ruleList: WKContentRuleList?
@@ -185,7 +210,19 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
                   command.count <= 4096, !command.contains("\n"), !command.contains("\r") else { return }
             engine.send(command)
         case "wcNative":
-            guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
+            guard let body = message.body as? [String: Any] else { return }
+            handleNative(body)
+        case "wcSurface":
+            // The page asked the surface to draw something.
+            surface?.deliver(message.body)
+        default:
+            break
+        }
+    }
+
+    /// Commands from either document: the page on chess.com and the surface send the same set.
+    private func handleNative(_ body: [String: Any]) {
+            guard let cmd = body["cmd"] as? String else { return }
             switch cmd {
             case "reload":
                 log("reload", "panel button")
@@ -209,11 +246,17 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
                     self.webView.reload()
                 }
             case "ghost":
+                // The page builds its interface for one mode or the other at start-up, so it is loaded again.
                 let on = (body["on"] as? Bool ?? false) && shield.isAvailable
                 ghost = on
                 UserDefaults.standard.set(on, forKey: Self.ghostKey)
-                mountWebView()
+                if on { installSurface() } else { removeSurface() }
+                addUserScripts(to: webView.configuration.userContentController)
                 log("ghost", on ? "on" : "off")
+                webView.reload()
+            case "rects":
+                // Where the surface wants touches; everywhere else they belong to the page below it.
+                surface?.setHoles(body["rects"] as? [[String: Any]] ?? [])
             case "clearLog":
                 events.removeAll()
                 UserDefaults.standard.removeObject(forKey: Self.logKey)
@@ -227,9 +270,6 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
             default:
                 break
             }
-        default:
-            break
-        }
     }
 
     private func deliverToPage(_ lines: [String]) {
