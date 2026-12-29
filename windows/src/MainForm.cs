@@ -191,7 +191,7 @@ namespace WellChess
             catch (Exception error)
             {
                 if (IsDisposed) return;
-                MessageBox.Show(this, "WellChess could not start: " + error.Message, "WellChess", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, "The program could not start: " + error.Message, Sites.Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
             }
         }
@@ -390,7 +390,7 @@ namespace WellChess
             if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
             {
                 Log("killed", "browser process");
-                MessageBox.Show(this, "The browser part of WellChess has stopped. Please start the program again.", "WellChess", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "The browser part of the program has stopped. Please start it again.", Sites.Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 Application.Exit();
                 return;
             }
@@ -404,8 +404,8 @@ namespace WellChess
 
         private void AskAfterCrash()
         {
-            DialogResult answer = MessageBox.Show(this, "The chess.com page crashed twice within a minute.\n\nYes: load the home page.\nNo: load it without WellChess until the next start.",
-                "WellChess", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            DialogResult answer = MessageBox.Show(this, "The chess.com page crashed twice within a minute.\n\nYes: load the home page.\nNo: load it without the hints until the next start.",
+                Sites.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             asking = false;
             if (answer == DialogResult.No)
             {

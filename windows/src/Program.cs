@@ -21,7 +21,7 @@ namespace WellChess
         [STAThread]
         private static void Main(string[] args)
         {
-            string data = Option(args, "--data") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WellChess");
+            string data = Option(args, "--data") ?? DefaultDataFolder();
             string url = Option(args, "--url");
             Uri test;
             if (url != null && !(Uri.TryCreate(url, UriKind.Absolute, out test) && test.Host == "127.0.0.1")) url = null;
@@ -29,26 +29,42 @@ namespace WellChess
 
             // Two copies on one profile would overwrite each other's state file.
             bool first;
-            using (new Mutex(true, "WellChess-" + StableHash(data.ToLowerInvariant()), out first))
+            using (new Mutex(true, "Chess-" + StableHash(data.ToLowerInvariant()), out first))
             {
                 if (!first) { ShowRunningCopy(); return; }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 if (!RuntimeInstalled())
                 {
-                    if (MessageBox.Show("WellChess needs the Microsoft Edge WebView2 Runtime, which is missing on this computer. Open its download page?",
-                        "WellChess", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) OpenInBrowser(RuntimePage);
+                    if (MessageBox.Show("This program needs the Microsoft Edge WebView2 Runtime, which is missing on this computer. Open its download page?",
+                        Sites.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) OpenInBrowser(RuntimePage);
                     return;
                 }
                 string web = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "web");
                 if (!File.Exists(Path.Combine(web, "wellchess.js")) || !File.Exists(Path.Combine(web, "engine", "engine.html")))
                 {
-                    MessageBox.Show("The \"web\" folder next to WellChess.exe is missing or incomplete. Unpack the whole archive.", "WellChess", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show("The \"web\" folder next to the program is missing or incomplete. Unpack the whole archive.", Sites.Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return;
                 }
                 Directory.CreateDirectory(data);
                 Application.Run(new MainForm(web, data, url));
             }
+        }
+
+        /// <summary>%LOCALAPPDATA%\Chess. A profile left by an older build under the former name is carried
+        /// over once, so the settings, the games and the engine cache survive the rename.</summary>
+        private static string DefaultDataFolder()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string folder = Path.Combine(local, "Chess");
+            string older = Path.Combine(local, "WellChess");
+            if (!Directory.Exists(folder) && Directory.Exists(older))
+            {
+                try { Directory.Move(older, folder); }
+                catch (IOException) { return older; }          // in use by a copy that is still running
+                catch (UnauthorizedAccessException) { return older; }
+            }
+            return folder;
         }
 
         private static string Option(string[] args, string name)
