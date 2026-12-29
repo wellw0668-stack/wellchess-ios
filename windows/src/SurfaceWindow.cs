@@ -64,7 +64,7 @@ namespace WellChess
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
-            Text = "WellChess " + part;
+            Text = Sites.Title; // the same name as the main window: nothing in the window list says what this is
             KeyPreview = false;
             view.Dock = DockStyle.Fill;
             if (part == "arrows")

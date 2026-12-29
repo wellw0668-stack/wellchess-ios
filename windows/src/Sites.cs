@@ -8,6 +8,9 @@ namespace WellChess
     {
         public const string Start = "https://www.chess.com/";
 
+        /// <summary>What the window is called before a page has a title of its own.</summary>
+        public const string Title = "Chess.com";
+
         // Sign-in windows of the providers: they answer the page that opened them, so they must stay in the program.
         private static readonly string[] SignIn = { "accounts.google.com", "appleid.apple.com", "facebook.com" };
 
