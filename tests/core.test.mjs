@@ -2,10 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { placementFromPieces, replay, normalizeSan, fenFromPlacement, uciToSan } from '../src/core/position.js';
 import { resolvePosition, START_PLACEMENT } from '../src/core/resolve.js';
-import { parseClock, detectIncrement } from '../src/core/clock.js';
+import { parseClock, detectIncrement, startingClock } from '../src/core/clock.js';
 import { parseInfo, parseBestmove, scoreValue, collectLines, whitePov, evalBarFraction, formatEval } from '../src/core/uci.js';
 import { pressureOf, effectiveElo, searchPlan, thinkTimeMs, poolOf, lowLevelForElo } from '../src/core/strength.js';
 import { pickLowModel } from '../src/core/select.js';
+import { openingPreview } from '../src/core/repertoire.js';
+import { REPERTOIRE } from '../src/config/repertoire.js';
+import { nativeHandler, platform } from '../src/native.js';
 import { DEFAULT_PRESSURE } from '../src/config/strength.js';
 
 // Pieces exactly as read from chess.com on 2026-12-26 (start position, class "piece wp square-52").
@@ -94,6 +97,12 @@ test('orientation from the running clock', async () => {
   assert.equal(bottomColourByClock({ fen: afterE4, top: null, bottom: 600 }, { fen: afterE4, top: null, bottom: 599 }), null);
 });
 
+test('fenFromPlacement: the side in check is the one to move', () => {
+  assert.equal(fenFromPlacement('8/8/8/3k4/8/8/8/3QK3', 'w'), '8/8/8/3k4/8/8/8/3QK3 b - - 0 1');
+  assert.equal(fenFromPlacement('8/8/8/3k4/8/8/8/3QK3', 'b'), '8/8/8/3k4/8/8/8/3QK3 b - - 0 1');
+  assert.equal(fenFromPlacement('4r3/8/8/3k4/8/8/8/3QK3', 'w'), null); // both kings attacked: impossible
+});
+
 test('fenFromPlacement castling rights from home squares', () => {
   assert.equal(fenFromPlacement(START_PLACEMENT, 'w'), `${START_PLACEMENT} w KQkq - 0 1`);
 });
@@ -107,6 +116,11 @@ test('parseClock formats', () => {
   assert.equal(parseClock('9:61'), null);
   assert.equal(detectIncrement(55.2, 57.1), 2);
   assert.equal(detectIncrement(55, 54), null);
+  assert.equal(startingClock(null, 1, 178, 180), 180);
+  assert.equal(startingClock(180, 2, 175, 171), 180);    // the clocks run down during the first moves
+  assert.equal(startingClock(600, 0, 180, 180), 180);    // the lobby showed another time control
+  assert.equal(startingClock(600, 1, 180, 179), 180);
+  assert.equal(startingClock(600, null, 200, 90), 600);  // no move list: may be the middle of the game
 });
 
 test('UCI info parsing and scores', () => {
@@ -169,7 +183,7 @@ test('low model prefers small loss, blunders at configured rate', () => {
 });
 
 test('arrow geometry: orientation and knight L-shape', async () => {
-  const { squareCenter, arrowPoints } = await import('../src/ui/overlay.js');
+  const { squareCenter, arrowPoints } = await import('../src/ui/arrows.js');
   assert.deepEqual(squareCenter('a1', false), { x: 0.5, y: 7.5 });
   assert.deepEqual(squareCenter('a1', true), { x: 7.5, y: 0.5 });
   assert.deepEqual(squareCenter('h8', false), { x: 7.5, y: 0.5 });
@@ -233,8 +247,8 @@ test('same game: takeback yes, rematch no; stored facts only for the same game',
   assert.equal(isSameGame(game, []), false);
   assert.equal(isSameGame(game, game.slice(0, 1)), false);
   assert.equal(isSameGame(game, ['d2d4']), false);
-  const raw = JSON.stringify({ path: '/game/1', history: game, baseSec: 180, inc: 2, bottomByClock: 'b', side: 'x' });
-  assert.deepEqual(restoreGame(raw, '/game/1', game), { baseSec: 180, inc: 2, bottomByClock: 'b', side: null, gameId: null });
+  const raw = JSON.stringify({ path: '/game/1', history: game, baseSec: 180, inc: 2, bottomByClock: 'b', side: 'x', pool: 'blitz' });
+  assert.deepEqual(restoreGame(raw, '/game/1', game), { baseSec: 180, inc: 2, bottomByClock: 'b', side: null, pool: 'blitz', gameId: null });
   assert.equal(restoreGame(raw, '/game/2', game), null);
   assert.equal(restoreGame(raw, '/game/1', game.slice(0, 2)), null); // fewer moves: a rematch, not this game
   assert.equal(restoreGame('broken', '/game/1', game), null);
@@ -311,4 +325,29 @@ test('games journal: updates one entry per game, skips short and unfinished revi
   assert.equal(recordGame(g, 300, 'w', rv(40, 99, 2)), g);
   assert.deepEqual(parseGames(JSON.stringify(g)), g);
   assert.deepEqual(parseGames('[{"id":"x"}, null]'), []);
+});
+
+test('opening preview: every opening has a position and starts with its own first move', () => {
+  for (const r of REPERTOIRE) {
+    const o = openingPreview(r.id);
+    assert.ok(o.text.startsWith(`1.\u00A0${r.lines[0].split(' ')[0]}`) && o.fen && o.last && o.side === r.side, r.id);
+  }
+  assert.match(openingPreview('italian').text, /^1.\u00A0e4 e5 2.\u00A0Nf3 Nc6 3.\u00A0Bc4/);
+});
+
+test('the page finds the app around it: iOS, Windows or none', () => {
+  const sent = [];
+  try {
+    globalThis.window = {};
+    assert.equal(platform(), 'web');
+    assert.equal(nativeHandler('wcEngine'), null);
+    window.chrome = { webview: { postMessage: (m) => sent.push(m) } };
+    assert.equal(platform(), 'windows');
+    nativeHandler('wcEngine').postMessage('uci');
+    assert.deepEqual(sent, [{ to: 'wcEngine', body: 'uci' }]);
+    const wcNative = { postMessage() {} };
+    window.webkit = { messageHandlers: { wcNative } };
+    assert.equal(platform(), 'ios');
+    assert.equal(nativeHandler('wcNative'), wcNative);
+  } finally { delete globalThis.window; }
 });

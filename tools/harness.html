@@ -47,7 +47,7 @@
   const list = document.querySelector('wc-simple-move-list');
   // ?canvas: pieces and orientation are not readable, like an iPhone live game.
   const canvas = new URLSearchParams(location.search).has('canvas');
-  let g = new Chess(), flipped = false, clocks = { w: 600, b: 600 }, last = null;
+  let g = new Chess(), viewed = null, flipped = false, clocks = { w: 600, b: 600 }, last = null;
   const pos = (file, rank) => flipped ? [(8 - file) * 100, (rank - 1) * 100] : [(file - 1) * 100, (8 - rank) * 100];
   function render() {
     board.classList.toggle('flipped', flipped && !canvas);
@@ -57,7 +57,8 @@
       const h = document.createElement('div'); h.className = `highlight square-${f}${r}`;
       const [x, y] = pos(f, r); h.style.transform = `translate(${x}%, ${y}%)`; board.appendChild(h);
     }
-    g.board().forEach((row, i) => row.forEach((p, j) => {
+    const shown = viewed == null ? g : new Chess(g.history({ verbose: true })[viewed].after);
+    shown.board().forEach((row, i) => row.forEach((p, j) => {
       if (!p) return;
       const f = j + 1, r = 8 - i;
       const d = document.createElement('div');
@@ -67,14 +68,22 @@
       board.appendChild(d);
     }));
     const hist = g.history();
-    list.innerHTML = hist.map((s, i) => `<div data-node="0-${i}" class="node ${i % 2 ? 'black' : 'white'}-move main-line-ply"> <span class="node-highlight-content offset-for-annotation-icon${i === hist.length - 1 ? ' selected' : ''}">${s} </span></div>`).join('');
+    list.innerHTML = hist.map((s, i) => `<div data-node="0-${i}" class="node ${i % 2 ? 'black' : 'white'}-move main-line-ply"> <span class="node-highlight-content offset-for-annotation-icon${i === (viewed ?? hist.length - 1) ? ' selected' : ''}">${s} </span></div>`).join('');
     document.getElementById('fen').textContent = g.fen();
     const fmt = (s) => s < 20 ? `0:${s.toFixed(1).padStart(4, '0')}` : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
     const me = flipped ? 'b' : 'w', op = flipped ? 'w' : 'b';
     document.getElementById('cb').textContent = fmt(clocks[me]);
     document.getElementById('ct').textContent = fmt(clocks[op]);
   }
-  function play(m) { try { const r = g.move(m); last = r; render(); return true; } catch { return false; } }
+  // A click on a move shows that position, like chess.com.
+  list.addEventListener('pointerdown', (e) => {
+    const node = e.target.closest('.node');
+    if (!node) return;
+    const i = +node.dataset.node.split('-')[1];
+    viewed = i === g.history().length - 1 ? null : i;
+    render();
+  });
+  function play(m) { viewed = null; try { const r = g.move(m); last = r; render(); return true; } catch { return false; } }
   setInterval(() => { if (g.history().length) { clocks[g.turn()] = Math.max(0, clocks[g.turn()] - 0.1); render(); } }, 100);
   document.getElementById('san').addEventListener('keydown', (e) => { if (e.key === 'Enter' && play(e.target.value.trim())) e.target.value = ''; });
   document.getElementById('rnd').onclick = () => { const ms = g.moves(); play(ms[Math.floor(Math.random() * ms.length)]); };
@@ -86,8 +95,23 @@
   const q = new URLSearchParams(location.search);
   if (q.has('flip')) flipped = true;
   if (q.has('moves')) { clocks = { w: 200, b: 190 }; setTimeout(() => { for (const m of q.get('moves').split(',')) play(m); }, 1500); }
-  window.harness = { play, get fen() { return g.fen(); } };
+  Object.assign(window.harness, { play, view: (i) => { viewed = i; render(); }, fen: () => g.fen() });
   render();
+</script>
+<script>
+  // The app's shadow roots are closed; here they are opened so that checks can read and drive the panel: harness.ui('.san').
+  window.harness = {};
+  const attach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function (o) { return attach.call(this, { ...o, mode: 'open' }); };
+  harness.ui = (sel) => document.querySelector('[data-wellchess="panel"]').shadowRoot.querySelector(sel);
+  /** Moves a piece on the panel's board like a finger: tap, tap. */
+  harness.tap = (...squares) => {
+    const svg = [...document.querySelector('[data-wellchess="panel"]').shadowRoot.querySelectorAll('.mb')].find((b) => b.getBoundingClientRect().width), r = svg.getBoundingClientRect(), flipped = svg.dataset.flipped === 'true';
+    for (const s of squares) {
+      const f = s.charCodeAt(0) - 97, k = +s[1] - 1, o = { bubbles: true, pointerId: 1, clientX: r.left + ((flipped ? 7 - f : f) + 0.5) * r.width / 8, clientY: r.top + ((flipped ? k : 7 - k) + 0.5) * r.height / 8 };
+      svg.dispatchEvent(new PointerEvent('pointerdown', o)); svg.dispatchEvent(new PointerEvent('pointerup', o));
+    }
+  };
 </script>
 <script src="/tools/dev-inject.js"></script>
 </body>

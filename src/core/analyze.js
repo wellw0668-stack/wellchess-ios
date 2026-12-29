@@ -4,7 +4,7 @@ import { whitePov, scoreValue } from './uci.js';
 import { fenAfter, isLegalUci, uciToSan, turnOf, complexityOf, hasLegalMove } from './position.js';
 import { bookMoves, bookDepth, pickBook, bookKey } from './book.js';
 import { repertoireMoves, pickWeighted } from './repertoire.js';
-import { PREMOVE } from '../config/strength.js';
+import { INSTANT, PREMOVE } from '../config/strength.js';
 
 const BOOK_EVAL_MS = 500; // short search used only for the eval bar while an opening move is shown
 const STALE = Symbol('stale');
@@ -34,10 +34,11 @@ async function ownMove(engine, fen, ctx, { eff, movetime, plies, history, rng, e
     const choice = { ...known, plan, res: { lines: [] }, pv: [known.uci] };
     if (onPick) onPick(choice);
     if (evaluate) {
-      choice.res = await engine.search(fen, { mode: 'full', multiPv: 1, movetime: plan.movetime }, null, history);
+      const opening = known.mode === 'book' || known.mode === 'repertoire';
+      choice.res = await engine.search(fen, { mode: 'full', multiPv: opening ? 1 : 4, movetime: plan.movetime }, null, history);
       if (choice.res.stale) return STALE;
-      const top = choice.res.lines[0];
-      if (top && top.pv[0] === known.uci) choice.pv = top.pv;
+      const line = choice.res.lines.find((l) => l.pv[0] === known.uci);
+      if (line) choice.pv = line.pv;
     }
     return choice;
   }
@@ -88,15 +89,44 @@ export async function checkPremove(engine, fen, predicted, premove, lines, histo
   return { safe: true, against: null, checked };
 }
 
+function keep(ctx, fen, m) {
+  if (ctx.promises) ctx.promises.set(bookKey(fen), { uci: m.uci, mode: m.mode, repertoire: m.repertoire, fromBook: m.fromBook });
+}
+
+/**
+ * On the opponent's turn: chooses the user's answers to their most likely moves and stores them in ctx.promises,
+ * so that analyze() shows the hint without a search. Returns the number of new answers, or null when superseded.
+ */
+export async function prepare(engine, ctx, rng = Math.random) {
+  const { fen, history } = ctx;
+  const eff = effectiveElo(ctx.elo, ctx.scaleOffset, ctx.clockSec, ctx.pressure);
+  const likely = await engine.search(fen, { mode: 'full', multiPv: INSTANT.replies, movetime: INSTANT.forecastMs }, null, history);
+  if (likely.stale) return null;
+  let n = 0;
+  for (const { pv: [uci] } of likely.lines) {
+    if (!isLegalUci(fen, uci)) continue;
+    const next = fenAfter(fen, [uci]);
+    if (ctx.promises.has(bookKey(next))) continue;
+    const m = await ownMove(engine, next, ctx, {
+      eff, movetime: INSTANT.moveMs, plies: ctx.plies == null ? null : ctx.plies + 1, history: history && [...history, uci], rng, evaluate: false,
+    });
+    if (m === STALE) return null;
+    if (m) { keep(ctx, next, m); n++; }
+  }
+  return n;
+}
+
 /**
  * One analysis pass.
  * ctx: { fen, history (UCI moves from the start position, or null), userColor, elo (chess.com), scaleOffset,
  *        clockSec (user's), incSec, pressure, predict, plies (null if unknown), book: {enabled, maxPlies},
- *        repertoire: [opening ids for userColor], promises: Map(position key -> premove shown earlier) }
+ *        repertoire: [opening ids for userColor], promises: Map(position key -> premove shown earlier or answer from prepare()),
+ *        instant: short searches (config INSTANT) }
  * onPartial(result) receives the same shape as the return value each time more of it is known, so the hint
  * is on the board before the prediction is ready.
  * Returns null when superseded, else:
  * { kind:'own'|'opponent', turn, move, reply, answer, san:{move,reply,answer}, eval, depth, nodes, nps, plan, eff, think,
+ *   moveEval: evaluation of the hinted move itself or null, alts: [{uci, san, eval}] other candidates, best first,
  *   fromBook, repertoire: name of the chosen opening the move comes from or null,
  *   premove: {safe, against, checked} or null (opponent's turn only) }
  */
@@ -106,20 +136,24 @@ export async function analyze(engine, ctx, onPartial, rng = Math.random) {
   const own = turn === ctx.userColor;
   const eff = effectiveElo(ctx.elo, ctx.scaleOffset, ctx.clockSec, ctx.pressure);
   const complexity = complexityOf(fen);
-  const think = thinkTimeMs(ctx.clockSec, ctx.incSec, eff.pressure, ctx.pressure, complexity, rng);
-  const followMs = Math.max(120, Math.round(think / 3));
+  const byClock = thinkTimeMs(ctx.clockSec, ctx.incSec, eff.pressure, ctx.pressure, complexity, rng);
+  const think = ctx.instant ? Math.min(byClock, own ? INSTANT.moveMs : INSTANT.forecastMs) : byClock;
+  const followMs = ctx.instant ? INSTANT.moveMs : Math.max(120, Math.round(think / 3));
   const plus = (moves) => (ctx.history ? [...ctx.history, ...moves] : null);
   const pliesAt = (n) => (ctx.plies == null ? null : ctx.plies + n);
 
   const build = (pv, info) => {
     const sans = uciToSan(fen, pv);
     const top = info.res.lines[0];
+    const mine = info.res.lines.find((l) => l.pv[0] === pv[0]);
     return {
       kind: own ? 'own' : 'opponent', turn,
       fromBook: info.fromBook, repertoire: info.repertoire,
       move: sans[0] ? pv[0] : null, reply: sans[1] ? pv[1] : null, answer: sans[2] ? pv[2] : null,
       san: { move: sans[0] || null, reply: sans[1] || null, answer: sans[2] || null },
       eval: top ? whitePov(top, turn) : null,
+      moveEval: mine ? whitePov(mine, turn) : null,
+      alts: own ? info.res.lines.filter((l) => l !== mine).slice(0, 2).map((l) => ({ uci: l.pv[0], san: uciToSan(fen, [l.pv[0]])[0], eval: whitePov(l, turn) })).filter((a) => a.san) : [],
       depth: top ? top.depth : 0, nodes: top ? top.nodes : 0, nps: top ? top.nps : 0,
       premove: info.premove || null,
       complexity, plan: info.plan, eff, think,
@@ -127,7 +161,7 @@ export async function analyze(engine, ctx, onPartial, rng = Math.random) {
   };
   const partial = (pv, info) => { if (onPartial) onPartial(build(pv, info)); };
   const terminal = (plan) => ({ kind: own ? 'own' : 'opponent', turn, terminal: true, eff, plan, think });
-  const promise = (at, m) => { if (ctx.promises) ctx.promises.set(bookKey(at), { uci: m.uci, mode: m.mode, repertoire: m.repertoire, fromBook: m.fromBook }); };
+  const promise = (at, m) => keep(ctx, at, m);
 
   if (own) {
     const first = await ownMove(engine, fen, ctx, {

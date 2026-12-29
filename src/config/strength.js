@@ -77,6 +77,15 @@ export const THINK = {
   incrementShare: 0.5,
 };
 
+// "Instant arrows": the hint after a short search, and answers to the opponent's likely moves prepared on their time.
+// Checked 2026-12-28 with UCI_Elo 1400, 1800, 2200, 2600 and 3000 (27-31 positions each, Node on a desktop CPU): the average loss
+// of the chosen moves at 100 ms was within the error of the loss at 1000 ms. The low model is depth-limited and was calibrated at 100 ms.
+export const INSTANT = {
+  moveMs: 100,         // the user's move
+  forecastMs: 150,     // the opponent's likely move
+  replies: 10,         // opponent moves that get a prepared answer
+};
+
 // Live review: search time for the one evaluation stored per position. Design value.
 export const REVIEW_MS = 200;
 
@@ -84,6 +93,11 @@ export const REVIEW_MS = 200;
 export const THREAT = {
   minGainCp: 200,      // passing alone costs something, so only a clear gain counts as a threat
   searchMs: 200,
+};
+
+// Second arrow on the user's turn. Design value (uncalibrated).
+export const ALTERNATIVE = {
+  maxLossCp: 150,      // no arrow for a move that is worse than the hint by more than this
 };
 
 // Premove safety check on the opponent's turn. Design values (uncalibrated).

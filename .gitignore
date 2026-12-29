@@ -6,3 +6,5 @@ ios/WellChess.xcodeproj/
 DerivedData/
 .DS_Store
 dist/
+windows/lib/
+windows/out/

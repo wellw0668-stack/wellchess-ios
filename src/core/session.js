@@ -9,7 +9,8 @@ export function restoreGame(raw, path, history) {
   try { g = JSON.parse(raw); } catch { return null; }
   if (!g || g.path !== path || !Array.isArray(g.history) || !g.history.length || !g.history.every((m, i) => m === history[i])) return null;
   const side = (v) => (v === 'w' || v === 'b' ? v : null);
-  return { baseSec: finiteOrNull(g.baseSec), inc: finiteOrNull(g.inc), bottomByClock: side(g.bottomByClock), side: side(g.side), gameId: finiteOrNull(g.gameId) };
+  const pool = ['bullet', 'blitz', 'rapid'].includes(g.pool) ? g.pool : null;
+  return { baseSec: finiteOrNull(g.baseSec), inc: finiteOrNull(g.inc), bottomByClock: side(g.bottomByClock), side: side(g.side), pool, gameId: finiteOrNull(g.gameId) };
 }
 
 export function readStored() { try { return sessionStorage.getItem(KEY); } catch { return null; } }

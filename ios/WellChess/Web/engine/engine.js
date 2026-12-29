@@ -1,9 +1,12 @@
-// Engine host page, loaded by the app as wellchess://app/engine/engine.html in a hidden WKWebView.
+// Engine host page, loaded by the app as wellchess://app/engine/engine.html in a hidden WKWebView
+// and by the Windows program in a WebView2 of its own.
 // Native -> engine:  WCE.send(cmd)
 // Engine -> native:  webkit.messageHandlers.wcOut.postMessage([lines])   (batched per animation frame)
 // Status  -> native:  webkit.messageHandlers.wcOut.postMessage({status, detail})
 (function () {
   var out = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.wcOut;
+  var view = !out && window.chrome && window.chrome.webview;
+  if (view) out = { postMessage: function (m) { view.postMessage(m); } }; // Windows program: windows/src/EngineHost.cs
   var post = function (m) { if (out) out.postMessage(m); };
   // Desktop dev harness only (tools/dev-inject.js): the page embeds this file in an iframe.
   if (!out && window.parent !== window) {

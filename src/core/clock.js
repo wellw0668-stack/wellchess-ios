@@ -20,3 +20,14 @@ export function detectIncrement(beforeSec, afterSec) {
   if (d < 0.5 || d > 60.5) return null;
   return Math.round(d);
 }
+
+/**
+ * Starting clock in seconds from the readings of the first moves. prev: the value known so far, or null.
+ * Before a game the board can show the clocks of another time control: the readings without moves replace it,
+ * and so does a clock that cannot have run down that far within two moves. plies: null when the move number is unknown.
+ */
+export function startingClock(prev, plies, top, bottom) {
+  const now = Math.max(top, bottom);
+  if (plies == null) return Math.max(prev || 0, now);
+  return !prev || plies === 0 || now <= prev * 0.6 ? now : Math.max(prev, now);
+}

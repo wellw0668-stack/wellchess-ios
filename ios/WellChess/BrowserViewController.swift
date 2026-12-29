@@ -12,6 +12,13 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
     private var engine: EngineHost!
     private var engineLoadedOnce = false
 
+    /// Hiding the app from recordings: see CaptureShield. The choice is kept across launches, the capture
+    /// state is not - it is read from the screen every time the panel asks.
+    private static let ghostKey = "wc.ghost"
+    private let shield = CaptureShield()
+    private var ghost = UserDefaults.standard.bool(forKey: BrowserViewController.ghostKey)
+    private var captureObserver: NSObjectProtocol?
+
     /// Native event log, kept across reloads and launches so a page restart can be explained afterwards.
     private static let logKey = "wc.events"
     private static let logLimit = 40
@@ -29,14 +36,22 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
 
     private func pushLog() {
         guard webView != nil else { return }
+        let state: [String: Any] = ["adblock": ContentBlocker.isEnabled,
+                                    "ghost": ghost && shield.isAvailable,
+                                    "ghostAvailable": shield.isAvailable,
+                                    "capture": shield.isCaptured]
         webView.callAsyncJavaScript("if (window.__wellchessNativeLog) window.__wellchessNativeLog(events, state)",
-                                    arguments: ["events": events, "state": ["adblock": ContentBlocker.isEnabled]],
+                                    arguments: ["events": events, "state": state],
                                     in: nil, in: world, completionHandler: nil)
     }
 
     private func recentKills(within seconds: Double) -> Int {
         let since = (Date().timeIntervalSince1970 - seconds) * 1000
         return events.filter { ($0["kind"] as? String) == "killed" && (($0["t"] as? Double) ?? 0) >= since }.count
+    }
+
+    deinit {
+        if let captureObserver { NotificationCenter.default.removeObserver(captureObserver) }
     }
 
     override func didReceiveMemoryWarning() {
@@ -81,13 +96,16 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
         // The panel has an explicit reload button instead.
 
         webView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(webView)
-        NSLayoutConstraint.activate([
-            webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-        ])
+        installCanvas()
+        mountWebView()
+        if ghost && !shield.isAvailable {
+            ghost = false
+            UserDefaults.standard.set(false, forKey: Self.ghostKey)
+            log("ghost-failed", "no canvas view")
+        }
+        captureObserver = shield.onCaptureChange { [weak self] on in
+            self?.log("capture", on ? "started" : "stopped")
+        }
 
         engine.onLines = { [weak self] lines in self?.deliverToPage(lines) }
         engine.onStatus = { [weak self] kind, detail in
@@ -112,6 +130,35 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
             await self.applyContentBlocker(ContentBlocker.isEnabled)
             self.webView.load(URLRequest(url: Self.startURL))
         }
+    }
+
+    /// The excluded view fills the same frame the page would have had, so moving the page into it changes
+    /// nothing on screen.
+    private func installCanvas() {
+        guard let canvas = shield.canvas else { return }
+        view.addSubview(canvas)
+        NSLayoutConstraint.activate([
+            canvas.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            canvas.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            canvas.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            canvas.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
+    }
+
+    /// Moves the page between the normal view and the excluded one. WebKit keeps the page, its scroll
+    /// position and the running search across the move; only the parent changes.
+    private func mountWebView() {
+        let parent: UIView = (ghost && shield.canvas != nil) ? shield.canvas! : view
+        guard webView.superview !== parent else { return }
+        webView.removeFromSuperview()
+        parent.addSubview(webView)
+        let top = parent === view ? view.safeAreaLayoutGuide.topAnchor : parent.topAnchor
+        NSLayoutConstraint.activate([
+            webView.topAnchor.constraint(equalTo: top),
+            webView.bottomAnchor.constraint(equalTo: parent.bottomAnchor),
+            webView.leadingAnchor.constraint(equalTo: parent.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: parent.trailingAnchor),
+        ])
     }
 
     private var ruleList: WKContentRuleList?
@@ -161,6 +208,12 @@ final class BrowserViewController: UIViewController, WKScriptMessageHandler, WKN
                     await self.applyContentBlocker(on)
                     self.webView.reload()
                 }
+            case "ghost":
+                let on = (body["on"] as? Bool ?? false) && shield.isAvailable
+                ghost = on
+                UserDefaults.standard.set(on, forKey: Self.ghostKey)
+                mountWebView()
+                log("ghost", on ? "on" : "off")
             case "clearLog":
                 events.removeAll()
                 UserDefaults.standard.removeObject(forKey: Self.logKey)

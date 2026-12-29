@@ -1,13 +1,14 @@
 {
   "name": "wellchess",
-  "version": "1.1.0",
+  "version": "1.20.0",
   "private": true,
-  "description": "WellChess: Stockfish hint overlay for chess.com inside an iOS WKWebView app",
+  "description": "WellChess: Stockfish hint overlay for chess.com for iOS (WKWebView) and Windows (WebView2)",
   "license": "GPL-3.0",
   "type": "module",
   "scripts": {
     "build": "node tools/build-web.mjs",
-    "test": "node --test tests/core.test.mjs tests/engine.test.mjs tests/premove.test.mjs",
+    "build:windows": "node tools/build-windows.mjs",
+    "test": "node --test tests/core.test.mjs tests/coach.test.mjs tests/moments.test.mjs tests/explorer.test.mjs tests/journal.test.mjs tests/engine.test.mjs tests/engine-openings.test.mjs tests/premove.test.mjs",
     "calibrate": "node tools/calibrate.mjs"
   },
   "devDependencies": {

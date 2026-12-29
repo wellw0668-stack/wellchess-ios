@@ -2,7 +2,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
 import { spawnEngine } from '../tools/node-engine.mjs';
-import { analyze, checkPremove } from '../src/core/analyze.js';
+import { analyze, checkPremove, prepare } from '../src/core/analyze.js';
 import { bookKey } from '../src/core/book.js';
 import { DEFAULT_PRESSURE } from '../src/config/strength.js';
 
@@ -24,6 +24,24 @@ test('premove shown on the opponent turn becomes the hint when they play the pre
   const next = await analyze(engine, { ...base, fen: g.fen(), history: [...start.history, r.move], plies: start.plies + 1, elo: 800, promises });
   assert.equal(next.move, r.reply);
   assert.ok(next.eval);
+});
+
+test('instant arrows: answers prepared on the opponent turn are shown without a search', async () => {
+  const promises = new Map(), ctx = { ...base, ...at('e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Be7 O-O'), elo: 1800, promises, instant: true };
+  const r = await analyze(engine, ctx);
+  assert.ok(r.think <= 150);
+  assert.ok(await prepare(engine, ctx) >= 6);
+  const g = new Chess(ctx.fen);
+  // Another reply than the predicted one.
+  const other = g.moves({ verbose: true }).find((m) => m.lan !== r.move && promises.has(bookKey(m.after)));
+  g.move(other.san);
+  const known = promises.get(bookKey(g.fen()));
+  let first = null;
+  const searches = engine.gen;
+  const next = await analyze(engine, { ...ctx, fen: g.fen(), history: [...ctx.history, other.lan], plies: ctx.plies + 1 }, (p) => { first = first || { move: p.move, searches: engine.gen }; });
+  assert.deepEqual(first, { move: known.uci, searches });
+  assert.equal(next.move, known.uci);
+  assert.ok(next.reply && next.answer && next.alts.length && next.think <= 100);
 });
 
 test('the hint arrives before the prediction', async () => {

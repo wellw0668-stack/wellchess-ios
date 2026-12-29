@@ -1,3 +1,4 @@
+import { Chess } from 'chess.js';
 import { buildBook, bookKey } from './book.js';
 import { REPERTOIRE } from '../config/repertoire.js';
 
@@ -24,6 +25,15 @@ export function repertoireMoves(fen, ids) {
     }
   }
   return out.sort((a, b) => b.w - a.w);
+}
+
+const PREVIEW_PLIES = 12;
+
+/** Start of the main line of an opening: {name, side, text: '1. e4 c6 2. d4 …' with no break after a number, fen after it, last: UCI}. */
+export function openingPreview(id) {
+  const rep = REPERTOIRE.find((r) => r.id === id), g = new Chess();
+  const moves = rep.lines[0].split(' ').slice(0, PREVIEW_PLIES).map((san) => g.move(san));
+  return { name: rep.name, side: rep.side, fen: g.fen(), last: moves.at(-1).lan, text: moves.map((m, i) => (i % 2 ? m.san : `${i / 2 + 1}.\u00A0${m.san}`)).join(' ') };
 }
 
 /** Weighted random pick, so several chosen openings all get played. */

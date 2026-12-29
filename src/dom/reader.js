@@ -137,12 +137,13 @@ function nodeSan(node) {
 
 function readMoveList() {
   const list = document.querySelector(D.moveList);
-  if (!list) return { sans: [], browsing: false, present: false };
+  if (!list) return { sans: [], browsing: false, browsePly: null, present: false };
   const nodes = [...list.querySelectorAll(D.moveNode)];
-  const sans = nodes.map(nodeSan).filter(Boolean);
+  const texts = nodes.map(nodeSan);
+  const sans = texts.filter(Boolean);
   const selIdx = nodes.findIndex((n) => n.querySelector('.selected') || n.classList.contains('selected'));
   const browsing = selIdx >= 0 && selIdx < nodes.length - 1;
-  return { sans, browsing, present: true };
+  return { sans, browsing, browsePly: browsing ? texts.slice(0, selIdx + 1).filter(Boolean).length : null, present: true };
 }
 
 function clockIn(container) {
@@ -185,6 +186,15 @@ function describeBoard(board) {
   return `${kids.join(' ') || 'empty'}${board.shadowRoot ? ' +shadow' : ''}, canvas ${board.querySelectorAll('canvas').length}`;
 }
 
+const PLAYER_ROW_PX = 48;      // used when the row of the lower player is not found next to the board
+const PLAYER_ROW_MAX_PX = 90;  // a taller element holds more than the name and the clock
+
+/** Lowest pixel of the board and the lower player's row with the clock. */
+function boardFloor(rect) {
+  const row = document.querySelector(D.playerBottom)?.getBoundingClientRect();
+  return row && row.height && row.height <= PLAYER_ROW_MAX_PX && row.top >= rect.bottom - 4 ? row.bottom : rect.bottom + PLAYER_ROW_PX;
+}
+
 /** One consistent snapshot of everything the analyzer needs, or null if no board is on the page. */
 export function readSnapshot() {
   const board = findBoard();
@@ -209,7 +219,7 @@ export function readSnapshot() {
     bottomColor: orient.flipped ? 'b' : 'w',
     pieces: pieces.map(({ type, file, rank }) => ({ type, file, rank })),
     highlights: readHighlights(board),
-    sans: moves.sans, browsing: moves.browsing, hasMoveList: moves.present,
-    clockTop, clockBottom,
+    sans: moves.sans, browsing: moves.browsing, browsePly: moves.browsePly, hasMoveList: moves.present,
+    clockTop, clockBottom, floor: boardFloor(rect),
   };
 }

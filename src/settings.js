@@ -8,9 +8,15 @@ const KEY = 'wellchess:v1';
 export const DEFAULTS = {
   enabled: true,
   elo: { bullet: 1200, blitz: 1200, rapid: 1200 },
-  pool: 'auto',                 // 'auto' | 'bullet' | 'blitz' | 'rapid'
   scaleOffset: { ...DEFAULT_SCALE_OFFSET },
+  hint: 'arrow',                // 'arrow' | 'piece' (only which piece to move) | 'tap' (nothing until asked)
+  instant: true,                // short searches and answers prepared on the opponent's time
+  why: true,                    // reasons for the move and other candidates
+  details: false,               // hint card opened to everything known about the move
+  arrowColor: 'white',          // ui/arrows.js: ARROW_COLORS
+  arrowSize: 'normal',          // ui/arrows.js: ARROW_SIZES
   showArrows: true,
+  altArrow: true,               // thin arrow for the second-best move
   showEvalBar: true,
   predict: true,                // opponent's expected move + our premove answer
   marks: true,                  // ?!, ?, ?? on the square of the last move
@@ -22,18 +28,21 @@ export const DEFAULTS = {
   repertoire: { w: [], b: [] }, // chosen opening ids per side (config/repertoire.js); empty = none
   pressure: { ...DEFAULT_PRESSURE },
   panelOpen: false,
-  tab: 'play',                  // 'play' | 'review' | 'openings' | 'view' | 'more'
+  tab: 'play',                  // 'play' | 'review' | 'openings' | 'setup'
   advancedOpen: false,
   fab: null,                    // {x, y} in viewport px
 };
 
-function sanitize(s) {
+/** Stored or restored settings with every value checked; unknown ones get the default. */
+export function sanitize(s) {
   const out = structuredClone(DEFAULTS);
   if (!s || typeof s !== 'object') return out;
-  for (const k of ['enabled', 'showArrows', 'showEvalBar', 'predict', 'marks', 'threats', 'voice', 'haptic', 'book', 'panelOpen', 'advancedOpen']) if (typeof s[k] === 'boolean') out[k] = s[k];
+  for (const k of ['enabled', 'showArrows', 'altArrow', 'showEvalBar', 'predict', 'marks', 'threats', 'voice', 'haptic', 'book', 'instant', 'why', 'details', 'panelOpen', 'advancedOpen']) if (typeof s[k] === 'boolean') out[k] = s[k];
   if (Number.isFinite(s.bookMaxPlies)) out.bookMaxPlies = clamp(Math.round(s.bookMaxPlies), 2, 30);
-  if (['play', 'review', 'openings', 'view', 'more'].includes(s.tab)) out.tab = s.tab;
-  if (['auto', 'bullet', 'blitz', 'rapid'].includes(s.pool)) out.pool = s.pool;
+  if (['play', 'review', 'openings', 'setup'].includes(s.tab)) out.tab = s.tab;
+  if (['white', 'mint', 'violet'].includes(s.arrowColor)) out.arrowColor = s.arrowColor;
+  if (['slim', 'normal', 'bold'].includes(s.arrowSize)) out.arrowSize = s.arrowSize;
+  if (['arrow', 'piece', 'tap'].includes(s.hint)) out.hint = s.hint;
   for (const side of ['w', 'b']) {
     const ids = s.repertoire?.[side];
     if (Array.isArray(ids)) out.repertoire[side] = [...new Set(ids)].filter((id) => repertoireFor(side).some((r) => r.id === id));

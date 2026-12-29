@@ -76,7 +76,8 @@ export function isSameGame(prev, cur) {
 
 /**
  * FEN from placement alone (no move list): side to move from last-move highlight,
- * castling from king/rook home squares, no en passant.
+ * castling from king/rook home squares, no en passant. A side whose king is attacked must be the one to move:
+ * Stockfish exits on a position where the other side could take the king, so the board overrules the highlight.
  */
 export function fenFromPlacement(placement, sideToMove) {
   const rows = placement.split('/');
@@ -94,9 +95,12 @@ export function fenFromPlacement(placement, sideToMove) {
   let castle = '';
   if (at('e1') === 'K') { if (at('h1') === 'R') castle += 'K'; if (at('a1') === 'R') castle += 'Q'; }
   if (at('e8') === 'k') { if (at('h8') === 'r') castle += 'k'; if (at('a8') === 'r') castle += 'q'; }
-  const fen = `${placement} ${sideToMove} ${castle || '-'} - 0 1`;
-  try { new Chess(fen); } catch { return null; }
-  return fen;
+  const fen = (side) => `${placement} ${side} ${castle || '-'} - 0 1`;
+  try {
+    const checked = ['w', 'b'].filter((side) => new Chess(fen(side)).inCheck());
+    if (checked.length === 2) return null;
+    return fen(checked[0] || sideToMove);
+  } catch { return null; }
 }
 
 /** UCI move list -> SAN list starting at fen. Stops at the first illegal move. */
