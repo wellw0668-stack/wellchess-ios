@@ -25,6 +25,7 @@ namespace WellChess
         [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
         [DllImport("kernel32.dll")] private static extern uint SetThreadExecutionState(uint state);
         private const int DarkTitleBar = 20;             // DWMWA_USE_IMMERSIVE_DARK_MODE
+        private const int WmEraseBackground = 0x0014;
         private const uint StateContinuous = 0x80000000; // ES_CONTINUOUS
         private const uint DisplayRequired = 0x00000002; // ES_DISPLAY_REQUIRED
 
@@ -447,6 +448,25 @@ namespace WellChess
             if (fullScreen) return;
             state.Maximized = WindowState == FormWindowState.Maximized;
             state.Bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        }
+
+        /// <summary>The client area belongs to the page, which the browser paints in a surface of its own,
+        /// and underneath it to the mirror. Erasing the background would wipe the mirror out of the
+        /// window's surface between two frames, which a recorder reads as a black flash.</summary>
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WmEraseBackground && mirror != null && mirror.Mirroring)
+            {
+                m.Result = (IntPtr)1;
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            if (mirror != null && mirror.Mirroring) return;
+            base.OnPaintBackground(e);
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
