@@ -32,6 +32,7 @@ namespace WellChess
         private readonly AppState state;
         private readonly WebView2 page = new WebView2();
         private readonly EngineHost engine = new EngineHost();
+        private readonly CaptureMirror mirror;
         private CoreWebView2Environment environment;
         private string scriptId;
         private bool engineLoadedOnce, fullScreen, asking;
@@ -47,7 +48,10 @@ namespace WellChess
             state = AppState.Load(dataFolder);
 
             AutoScaleMode = AutoScaleMode.Dpi;
-            Text = Sites.Title; // the window carries the page's own title and nothing of this program's
+            // One name, which never changes: a recorder set to capture this window keeps finding it, and
+            // a page title would tell anyone reading the window list which page is open.
+            Text = Sites.Title;
+            mirror = new CaptureMirror(this);
             BackColor = Back;
             MinimumSize = new Size(420, 480);
             Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
@@ -214,7 +218,6 @@ namespace WellChess
             core.NewWindowRequested += OnNewWindow;
             core.ProcessFailed += OnProcessFailed;
             core.ContainsFullScreenElementChanged += (s, e) => SetFullScreen(core.ContainsFullScreenElement);
-            core.DocumentTitleChanged += (s, e) => Text = string.IsNullOrEmpty(core.DocumentTitle) ? Sites.Title : core.DocumentTitle;
             foreach (string host in Sites.Ads)
                 foreach (string pattern in new[] { "*://" + host + "/*", "*://*." + host + "/*" })
                     core.AddWebResourceRequestedFilter(pattern, CoreWebView2WebResourceContext.All);
@@ -235,6 +238,7 @@ namespace WellChess
             await engine.Start(environment, Path.Combine(web, "engine"));
             core.Navigate(testUrl ?? Sites.Start);
             page.Focus();
+            mirror.Start();
         }
 
         /// <summary>The script runs in the top frame of chess.com only, not in its frames or on the sign-in pages.</summary>
@@ -447,6 +451,7 @@ namespace WellChess
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            mirror.Dispose();
             CloseSurface();
             RememberBounds();
             state.Save();
