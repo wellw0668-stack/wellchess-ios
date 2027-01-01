@@ -35,6 +35,7 @@ namespace WellChess
         private const uint AffinityNone = 0x00000000;
         private const uint AffinityExclude = 0x00000011; // WDA_EXCLUDEFROMCAPTURE
         private const int RgnOr = 2;
+        private const int ToolWindow = 0x00000080; // WS_EX_TOOLWINDOW
 
         private readonly WebView2 view = new WebView2();
         private readonly Form owner;
@@ -118,6 +119,22 @@ namespace WellChess
             if (!double.TryParse(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture),
                                  System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out d)) return 0;
             return (int)Math.Round(d * scale);
+        }
+
+        /// <summary>A tool window, so the pickers that recorders and call apps build leave it out: OBS,
+        /// Game Bar, Teams, Discord and the Snipping Tool all drop WS_EX_TOOLWINDOW when they list the
+        /// windows a person can record. Without it these windows carry the same name, class and program as
+        /// the main window, and a recorder set to one window can land on this one - which is left out of
+        /// every capture, so the recording is black. ShowInTaskbar alone does not set the style on a window
+        /// that has an owner, so it is set here.</summary>
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams p = base.CreateParams;
+                p.ExStyle |= ToolWindow;
+                return p;
+            }
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
